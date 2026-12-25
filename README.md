@@ -13,4 +13,6 @@ Choosing sound effects. Music is next, then the game itself.
 ## Sounds
 
 - `sounds/batch-1-listen.mp3`: every sound in batch 1, numbered and announced by a voice.
-- `sounds/batch-1/`: the separate files, two takes each. Nothing here is final yet.
+- `sounds/batch-1/`: the separate files, two takes each. The ghost cries are approved. The fire cries
+  (`cry_fire_1`, `cry_fire_2`) were rejected, so `cry_fire_evolved` and `baby_fire_water`, made from them, need redoing.
+- `sounds/batch-2/`: three new fire cries to choose from. `sounds/new-fire-cries.mp3` plays all three, numbered.

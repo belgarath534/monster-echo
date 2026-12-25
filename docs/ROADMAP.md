@@ -41,6 +41,14 @@ Everything here goes out as one big version. Each part is tested on TestFlight a
 
 - The baby's cry mixes both parents' cries.
 
+## Online (version not picked yet)
+
+- **Accounts**, with Firebase, in its own project. Optional: the game always works without one.
+- **Friends, chat and gifting.**
+- **Battles** against your friends' teams.
+- Chat needs reporting, blocking and a word filter, and accounts need a delete button. Apple checks for these.
+- Gifts and online battles have to be checked by the server, so nobody can cheat or copy items.
+
 ## 0.9.1, 0.9.2, 0.9.3...: polish
 
 As many as it takes. No rush to 1.0.
@@ -50,8 +58,8 @@ As many as it takes. No rush to 1.0.
 ## Ideas, not decided
 
 - Grinding for the dungeon: in the three places, or on floors you've already cleared.
-- When to add battles against your friends' teams. Wanted, but it needs a server and accounts, so it's the biggest job.
 
 ## Decided
 
 - Fight speed stays as it is in 0.1.
+- Version numbers: 0.x, then 0.9.1, 0.9.2 and so on for as long as it takes, then 1.0. No years.

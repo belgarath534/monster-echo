@@ -30,7 +30,15 @@ public enum Place: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    public var boss: Monster { Monster(name: "Elder \(element.speciesName)", element: element, level: levels.upperBound) }
+    /// The boss is an evolved one of these.
+    public var bossSpecies: Species { .first(of: element) }
+    public var boss: Monster { Monster(name: "Elder \(bossSpecies.name)", species: bossSpecies, level: levels.upperBound) }
+    public var hasRain: Bool { self != .caves }
+
+    /// The kinds that are out right now.
+    public func species(in weather: Weather) -> [Species] {
+        Species.allCases.filter { $0.home == self && weather.allows($0) }
+    }
 
     /// Fights to win here before the boss shows itself.
     public static let winsForBoss = 3
@@ -67,9 +75,45 @@ public enum Place: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// What it's like outside.
+public struct Weather: Equatable, Sendable {
+    public var night: Bool
+    public var rain: Bool
+    public init(night: Bool = false, rain: Bool = false) {
+        self.night = night
+        self.rain = rain
+    }
+
+    func allows(_ s: Species) -> Bool {
+        switch s.needs {
+        case .night: return night
+        case .rain: return rain
+        case nil: return true
+        }
+    }
+}
+
 public struct Egg: Codable, Equatable, Sendable {
-    public let element: Element
-    public let level: Int
+    /// Already decided, but nobody knows until it hatches.
+    let monster: Monster
+
+    init(_ monster: Monster) { self.monster = monster }
+
+    private enum Keys: String, CodingKey { case monster, element, level }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        if let m = try c.decodeIfPresent(Monster.self, forKey: .monster) {
+            monster = m
+        } else {   // before 0.6
+            monster = Monster(species: .first(of: try c.decode(Element.self, forKey: .element)), level: try c.decode(Int.self, forKey: .level))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(monster, forKey: .monster)
+    }
 }
 
 /// What happens when you explore.
@@ -77,4 +121,10 @@ public enum Find: Equatable, Sendable {
     case wild(Monster)
     case egg(Egg)
     case quiet(String)
+}
+
+/// Where a fight happens.
+public enum Venue: Equatable, Sendable {
+    case place(Place, boss: Bool)
+    case dungeon(floor: Int)
 }

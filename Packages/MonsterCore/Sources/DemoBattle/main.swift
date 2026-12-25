@@ -2,16 +2,17 @@ import Foundation
 import MonsterCore
 
 let seed = CommandLine.arguments.dropFirst().first.flatMap { UInt64($0) } ?? 1
-var battle = Battle(mine: Monster(name: "Blaze", element: .fire), wild: Monster(element: .plant), rng: SeededRandom(seed))
+var battle = Battle(mine: Monster(name: "Blaze", species: .cindermaw), wild: Monster(species: .thornling), rng: SeededRandom(seed))
 var beats = battle.opening()
 while battle.outcome == nil { beats += battle.take(Robot.move(in: battle)) }
 
 func name(_ s: Sound?) -> String {
     switch s {
-    case .cry(let e): return "cry_\(e.rawValue)"
+    case .cry(let m): return "cry_\(m.species.rawValue)"
     case .attack(let e): return "attack_\(e.rawValue)"
     case .hit: return "hit"
     case .faint: return "faint"
+    case .potion: return "potion"
     case nil: return ""
     }
 }

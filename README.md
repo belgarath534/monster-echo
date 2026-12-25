@@ -6,11 +6,12 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
 - Breed two monsters: the baby's cry mixes both parents' cries.
 - Battle other monsters in the arena.
 
-## Status: 0.2.2, places
+## Status: 0.6, the big one
 
-Three places to explore: Whispering Woods, Moonlit Lake and Ember Caves. Find wild monsters and eggs, collect monsters and pick
-who fights. Every level gives a skill point for attack or health. Three wins in a place wake its boss, and beating the boss opens the next place.
-Not yet: breeding, evolving, more than three kinds of monster. The full list is in `docs/ROADMAP.md`.
+- Three places and an endless dungeon, 15 kinds of monster, night and rain, bosses.
+- Eggs, breeding with cries that mix, secret hybrids, evolving, rare monsters you catch by ear.
+- Shop, blacksmith, skill points, daily quests, monster book, auto battle.
+- Not yet: anything online. The full list is in `docs/ROADMAP.md`.
 
 ## Layout
 
@@ -36,6 +37,9 @@ Not yet: breeding, evolving, more than three kinds of monster. The full list is 
   egg sound; the first try (`egg`) was rejected because it sounds like a ball.
 - `sounds/batch-5/`: two new tries at the egg. `sounds/new-eggs.mp3` plays both, numbered. Using `egg_shell_1` for now.
 - `sounds/places/`: background loops for the three places, and footsteps.
+
+- `sounds/batch-6/`: cries for six new monsters, coins, anvil, potion, evolving, rain and the dungeon. Hybrid cries are mixed
+  from two others by `tools/make_app_sounds.sh`.
 
 ## Music
 

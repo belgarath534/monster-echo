@@ -15,6 +15,13 @@ struct RootView: View {
                 case .monsters: MonstersView()
                 case .skills: SkillsView()
                 case .place: PlaceView()
+                case .dungeon: DungeonView()
+                case .town: TownView()
+                case .shop: ShopView()
+                case .smith: SmithView()
+                case .nest: NestView()
+                case .quests: QuestsView()
+                case .book: BookView()
                 case .battle: BattleView()
                 case .result: ResultView()
                 }
@@ -74,7 +81,7 @@ struct NamingView: View {
     @EnvironmentObject var game: GameModel
     @State private var name = ""
     var body: some View {
-        let kind = game.save.monsters.last?.element.speciesName ?? "monster"
+        let kind = game.save.monsters.last?.species.name ?? "monster"
         Heading(text: "Name Your \(kind)")
         TextField("Name", text: $name)
             .font(.title2)
@@ -85,13 +92,41 @@ struct NamingView: View {
     }
 }
 
+/// "1 coin", "2 coins"
+func count(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
+
+/// The way back at the bottom of a screen.
+struct BackButton: View {
+    let title: String
+    let action: () -> Void
+    var body: some View { Button(title, action: action).font(.title3).padding() }
+}
+
+struct Purse: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        Text("\(count(game.save.coins, "coin")), \(count(game.save.orbs, "orb"))").font(.title3)
+    }
+}
+
+struct Line: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        Text(game.line).font(.title3).multilineTextAlignment(.center).frame(minHeight: 70)
+            .accessibilityHidden(game.line.isEmpty)
+    }
+}
+
 struct HomeView: View {
     @EnvironmentObject var game: GameModel
     var body: some View {
         if let m = game.save.monster {
             Heading(text: m.name)
-            Text("Level \(m.level) \(m.element.rawValue) monster. \(m.maxHP) health.").font(.title3)
-            Text("Battles won: \(game.save.wins). Lost: \(game.save.losses).")
+            Text("Level \(m.level) \(m.kind). \(m.maxHP) health.").font(.title3)
+            Purse()
+            if !game.save.eggs.isEmpty {
+                BigButton(title: "Hatch an Egg, \(game.save.eggs.count) waiting") { game.showEgg() }
+            }
             ForEach(Place.allCases, id: \.self) { place in
                 if game.save.isOpen(place) {
                     BigButton(title: "Go to \(place.name)") { game.go(to: place) }
@@ -101,9 +136,12 @@ struct HomeView: View {
                         .multilineTextAlignment(.center)
                 }
             }
-            BigButton(title: "Upgrade Skills, \(m.skillPoints) \(m.skillPoints == 1 ? "point" : "points")",
-                      hint: "Make \(m.name) stronger.") { game.showSkills() }
-            BigButton(title: "Your Monsters, \(game.save.monsters.count)", hint: "Pick who fights.") { game.showMonsters() }
+            BigButton(title: "The Dungeon, Floor \(game.save.floor)") { game.goToDungeon() }
+            BigButton(title: "Town", hint: "The shop, the blacksmith and the nest.") { game.open(.town) }
+            BigButton(title: "Your Monsters, \(game.save.monsters.count)", hint: "Pick who fights.") { game.open(.monsters) }
+            BigButton(title: "Upgrade Skills, \(count(m.skillPoints, "point"))", hint: "Make \(m.name) stronger.") { game.open(.skills) }
+            BigButton(title: "Daily Quests, \(game.save.quests.filter(\.isDone).count) of \(game.save.quests.count) done") { game.open(.quests) }
+            BigButton(title: "Monster Book") { game.open(.book) }
             BigButton(title: "Hear \(m.name)") { game.hearCry() }
         }
     }
@@ -115,12 +153,12 @@ struct MonstersView: View {
         Heading(text: "Your Monsters")
         ForEach(Array(game.save.monsters.enumerated()), id: \.offset) { i, m in
             let fighting = i == game.save.active
-            BigButton(title: "\(m.name), level \(m.level) \(m.element.rawValue)\(fighting ? " ✓" : "")",
+            BigButton(title: "\(m.name), level \(m.level) \(m.kind)\(fighting ? " ✓" : "")",
                       hint: fighting ? "" : "Makes \(m.name) your fighter.") { game.pick(i) }
-                .accessibilityLabel("\(m.name), level \(m.level) \(m.element.rawValue) monster, \(m.maxHP) health")
+                .accessibilityLabel("\(m.name), level \(m.level) \(m.kind), \(m.element.rawValue), \(m.maxHP) health")
                 .accessibilityAddTraits(fighting ? .isSelected : [])
         }
-        Button("Home") { game.goHome() }.font(.title3).padding()
+        BackButton(title: "Home") { game.goHome() }
     }
 }
 
@@ -129,14 +167,14 @@ struct SkillsView: View {
     var body: some View {
         if let m = game.save.monster {
             Heading(text: "\(m.name)'s Skills")
-            Text("\(m.skillPoints) skill \(m.skillPoints == 1 ? "point" : "points"). You get one every level.").font(.title3)
-            BigButton(title: "Attack, upgraded \(m.attackUps) \(m.attackUps == 1 ? "time" : "times")",
+            Text("\(count(m.skillPoints, "skill point")). You get one every level.").font(.title3)
+            BigButton(title: "Attack, upgraded \(count(m.attackUps, "time"))",
                       hint: "Uses 1 point. Every attack does \(Monster.attackPercentPerUp) percent more damage.") { game.upgrade(.attack) }
                 .disabled(m.skillPoints == 0)
             BigButton(title: "Health, \(m.maxHP)",
                       hint: "Uses 1 point. \(Monster.healthPerUp) more health.") { game.upgrade(.health) }
                 .disabled(m.skillPoints == 0)
-            Button("Home") { game.goHome() }.font(.title3).padding()
+            BackButton(title: "Home") { game.goHome() }
         }
     }
 }
@@ -147,15 +185,147 @@ struct PlaceView: View {
         if let place = game.place {
             let left = Place.winsForBoss - game.save.wins(in: place)
             Heading(text: place.name)
-            Text(game.line).font(.title3).multilineTextAlignment(.center).frame(minHeight: 70)
+            Line()
             BigButton(title: "Explore") { game.explore() }
             if game.save.bossIsReady(in: place) {
                 BigButton(title: "Fight \(place.boss.name)",
                           hint: "The boss. Level \(place.boss.level)\(game.save.hasBeatenBoss(place) ? ", already beaten." : ".")") { game.challengeBoss() }
             } else {
-                Text("Win \(left) more \(left == 1 ? "fight" : "fights") here to meet the boss.")
+                Text("Win \(count(left, "more fight")) here to meet the boss.")
             }
-            Button("Home") { game.goHome() }.font(.title3).padding()
+            BackButton(title: "Home") { game.goHome() }
+        }
+    }
+}
+
+struct DungeonView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        let save = game.save
+        Heading(text: "The Dungeon")
+        Text("Floor \(save.floor)\(SaveGame.isBossFloor(save.floor) ? ", a boss floor" : ""). Deepest cleared: \(save.deepest).").font(.title3)
+        if save.trips > 0 { Text("Echo Stone trips: \(save.trips). Rewards are \(Int(save.tripBonus * 100)) percent.") }
+        Line()
+        BigButton(title: "Enter Floor \(save.floor)", hint: "There's a boss every 10 floors. If you lose, you try the same floor again.") { game.enterFloor() }
+        if save.echoStones > 0 && save.floor > 1 {
+            BigButton(title: "Use an Echo Stone, \(save.echoStones)",
+                      hint: "Takes you back to floor 1. From then on the dungeon pays more.") { game.useEchoStone() }
+        }
+        BackButton(title: "Home") { game.goHome() }
+    }
+}
+
+struct TownView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        Heading(text: "Town")
+        Purse()
+        BigButton(title: "Shop", hint: "Potions, eggs, gear and Echo Stones, for coins.") { game.open(.shop) }
+        BigButton(title: "Blacksmith", hint: "Upgrades gear and power moves, for orbs.") { game.open(.smith) }
+        BigButton(title: "Nest", hint: "Two monsters can make an egg here.") { game.open(.nest) }
+        BackButton(title: "Home") { game.goHome() }
+    }
+}
+
+struct ShopView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        let save = game.save, name = save.monster?.name ?? ""
+        Heading(text: "Shop")
+        Purse()
+        item(.potion, "Potion, you have \(save.potions)", "Gives back half of your health in a battle. Takes your turn.")
+        item(.egg, "Mystery Egg", "One of the kinds you have the fewest of.")
+        item(.claws, "Claws for \(name)", save.monster?.claws == 0 ? "More damage. The blacksmith can upgrade them." : "\(name) already has claws.")
+        item(.armor, "Armor for \(name)", save.monster?.armor == 0 ? "More health. The blacksmith can upgrade it." : "\(name) already has armor.")
+        item(.echoStone, "Echo Stone, you have \(save.echoStones)", "Takes you back to floor 1 of the dungeon, and the dungeon pays more from then on.")
+        BackButton(title: "Town") { game.open(.town) }
+    }
+
+    private func item(_ item: SaveGame.Item, _ title: String, _ hint: String) -> some View {
+        BigButton(title: "\(title), \(item.price) coins", hint: hint) { game.buy(item) }
+            .opacity(game.save.canBuy(item) ? 1 : 0.5)
+    }
+}
+
+struct SmithView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        if let m = game.save.monster {
+            Heading(text: "Blacksmith")
+            Text("\"Got orbs? I'll make \(m.name) hit like thunder.\"").font(.title3).multilineTextAlignment(.center)
+            Purse()
+            gear(.claws, "Claws", "More damage with every attack.")
+            gear(.armor, "Armor", "More health.")
+            gear(.power, "Power Moves", "Stronger power moves.")
+            BackButton(title: "Town") { game.open(.town) }
+        }
+    }
+
+    private func gear(_ gear: Monster.Gear, _ name: String, _ hint: String) -> some View {
+        let level = game.save.monster?.forged(gear) ?? 0
+        let price = game.save.forgePrice(gear)
+        let state = price.map { "level \(level), upgrade for \(count($0, "orb"))" } ?? (level == 0 ? "buy in the shop first" : "level \(level), the best there is")
+        return BigButton(title: "\(name), \(state)", hint: hint) { game.forge(gear) }
+            .opacity(price.map { $0 <= game.save.orbs } == true ? 1 : 0.5)
+    }
+}
+
+struct NestView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        Heading(text: "Nest")
+        if let nest = game.save.nest {
+            Text("There's an egg in the nest. Win \(count(nest.winsLeft, "more fight")) and it's ready to hatch.")
+                .font(.title3).multilineTextAlignment(.center)
+        } else {
+            Text("Pick a female and a male. The baby's cry has both of them in it, it can learn a power move from each, and sometimes it's a secret hybrid.")
+                .font(.title3).multilineTextAlignment(.center)
+            ForEach(Array(game.save.monsters.enumerated()), id: \.offset) { i, m in
+                let picked = game.parent == i
+                BigButton(title: "\(m.name), level \(m.level) \(m.kind)\(picked ? " ✓" : "")") { game.pickParent(i) }
+                    .accessibilityLabel("\(m.name), level \(m.level) \(m.kind), \(m.element.rawValue)")
+                    .accessibilityAddTraits(picked ? .isSelected : [])
+            }
+        }
+        Line()
+        BackButton(title: "Town") { game.open(.town) }
+    }
+}
+
+struct QuestsView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        Heading(text: "Daily Quests")
+        Text("Three new ones every day. \(Quest.reward) coins each, and an orb for all three.").multilineTextAlignment(.center)
+        ForEach(Array(game.save.quests.enumerated()), id: \.offset) { _, q in
+            Text("\(q.text). \(q.isDone ? "Done!" : "\(q.progress) of \(q.goal).")").font(.title3).padding(8)
+        }
+        BackButton(title: "Home") { game.goHome() }
+    }
+}
+
+struct BookView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        let save = game.save
+        Heading(text: "Monster Book")
+        Text("You've had \(Species.allCases.filter(save.hasOwned).count) of \(Species.allCases.count) kinds. Tap one to hear it.").font(.title3)
+        ForEach(Array(Species.allCases.enumerated()), id: \.offset) { i, s in
+            if save.hasSeen(s) {
+                BigButton(title: "\(s.name), \(s.element.rawValue)\(save.hasOwned(s) ? "" : ", only seen")", hint: s.about) { game.hear(s) }
+            } else {
+                Text("Number \(i + 1). Silence. \(clue(s))").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(8)
+            }
+        }
+        BackButton(title: "Home") { game.goHome() }
+    }
+
+    private func clue(_ s: Species) -> String {
+        guard let home = s.home else { return "Not born in the wild." }
+        switch s.needs {
+        case .night: return "Somewhere in \(home.name), at night."
+        case .rain: return "Somewhere in \(home.name), when it rains."
+        case nil: return "Somewhere in \(home.name)."
         }
     }
 }
@@ -167,13 +337,25 @@ struct BattleView: View {
             Heading(text: b.isBoss ? "Boss Fight" : "Battle")
             HealthBar(name: b.myMonster.name, hp: game.myHP, max: b.myMonster.maxHP)
             HealthBar(name: b.wildTitle, hp: game.wildHP, max: b.wildMonster.maxHP)
-            Text(game.line).font(.title3).multilineTextAlignment(.center).frame(minHeight: 70)
+            Line()
             BigButton(title: "Strike", hint: "A normal attack.") { game.choose(.strike) }
             BigButton(title: "\(b.myMonster.element.powerMoveName), \(b.myEnergy) energy",
                       hint: "A strong attack. Uses 1 energy.") { game.choose(.power) }
+            if let second = b.myMonster.second {
+                BigButton(title: "\(second.powerMoveName), \(b.myEnergy) energy",
+                          hint: "A strong attack learned from a parent. Uses 1 energy.") { game.choose(.second) }
+            }
             BigButton(title: "Block", hint: "Stops most of the next hit, gives you 1 energy, and makes your next attack much stronger.") { game.choose(.block) }
+            if game.save.potions > 0 {
+                BigButton(title: "Potion, \(game.save.potions)", hint: "Gives back half of your health. Takes your turn.") { game.drinkPotion() }
+            }
+            BigButton(title: "Auto Battle, \(game.auto ? "on" : "off")", hint: "Your monster picks its own moves until you turn this off.") { game.toggleAuto() }
             BigButton(title: "Status", hint: "Says how both monsters are doing.") { game.sayStatus() }
-            Button("Run Away") { game.goBack() }.font(.title3).padding()
+            BigButton(title: "Hear the Wild Cry Again", hint: "A rare monster's cry echoes.") { game.hearWild() }
+            if !b.isBoss && !b.hasGuessedRare {
+                BigButton(title: "That's a Rare One!", hint: "If you're right, winning gets you its egg. If you're wrong, it attacks. You get one guess.") { game.callRare() }
+            }
+            BackButton(title: "Run Away") { game.goBack() }
         }
     }
 }

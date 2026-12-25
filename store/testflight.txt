@@ -1,3 +1,5 @@
-0.2.2: a big fairness fix. Strike hits harder. Block now stops most of the next hit and charges your next attack, so blocking and then attacking is a real plan. Every two losses in a row, your monster learns and gains a level, so you can't get stuck. Also new since 0.2: skill points for attack or health (Upgrade Skills), eggs give you a kind you have the fewest of, and both monsters' health is said at the start of every turn.
+0.6: the big one! Your monsters are still here, with 200 coins and 3 orbs to start you off.
 
-Tell me: can you beat Elder Thornling now? Do fights feel fair, or too easy?
+New: Town (shop, blacksmith, nest). The Dungeon, with a boss every 10 floors. Auto Battle. 15 kinds of monster, some only at night or in the rain. Evolving at levels 8 and 20. Breeding: a female and a male make an egg, and the baby sounds like both. Secret hybrids. Rare monsters: their cry echoes, so call it out! Daily quests. A Monster Book. Echo Stones.
+
+Tell me what's broken, what's boring, which cries are bad, and whether VoiceOver reads everything.

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Move: String, CaseIterable, Codable, Sendable {
-    case strike, power, block
+    case strike, power, second, block
 }
 
 public enum Side: String, Codable, Sendable {
@@ -11,9 +11,9 @@ public enum Side: String, Codable, Sendable {
 
 /// Every sound the battle can ask for. The app decides which file it is.
 public enum Sound: Equatable, Sendable {
-    case cry(Element)
+    case cry(Monster)
     case attack(Element)
-    case hit, faint
+    case hit, faint, potion
 }
 
 /// One moment of a battle: a sound, then what's said, and how both monsters are doing after it.
@@ -43,6 +43,7 @@ public struct Battle: Sendable {
     public static let maxEnergy = 3
     /// Ordinary wild monsters hit a touch softer than yours. Bosses don't.
     static let wildDamage = 0.955
+    public static let potionPercent = 50
     static let blockedDamage = 0.25
     static let chargedDamage = 1.4
 
@@ -52,6 +53,9 @@ public struct Battle: Sendable {
     public private(set) var outcome: Outcome?
     /// A place's boss: has its own name and isn't "the wild" anything.
     public let isBoss: Bool
+    /// You noticed that the wild monster is a rare one.
+    public private(set) var spottedRare = false
+    public private(set) var hasGuessedRare = false
 
     public init(mine: Monster, wild: Monster, isBoss: Bool = false, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
         self.mine = Fighter(mine)
@@ -65,6 +69,7 @@ public struct Battle: Sendable {
     public var myHP: Int { mine.hp }
     public var wildHP: Int { wild.hp }
     public var myEnergy: Int { mine.energy }
+    public var isCharged: Bool { mine.charged }
     /// "Wild Brinkle", or just the boss's name.
     public var wildTitle: String { isBoss ? wild.monster.name : "Wild \(wild.monster.name)" }
 
@@ -79,21 +84,42 @@ public struct Battle: Sendable {
     public func opening() -> [Beat] {
         let kind = "\(wild.monster.element.rawValue) monster, level \(wild.monster.level)."
         return [
-            beat(.cry(wild.monster.element), .wild,
+            beat(.cry(wild.monster), .wild,
                  isBoss ? "\(wild.monster.name) is here! The boss is a \(kind)" : "A wild \(wild.monster.name)! It's a \(kind)"),
-            beat(.cry(mine.monster.element), .mine, "Go, \(mine.monster.name)!"),
+            beat(.cry(mine.monster), .mine, "Go, \(mine.monster.name)!"),
         ]
     }
 
     /// Plays your move and then the wild monster's. Choosing the power move with no energy costs nothing.
     public mutating func take(_ move: Move) -> [Beat] {
         guard outcome == nil else { return [] }
-        if move == .power && mine.energy == 0 {
+        if move == .second && mine.monster.second == nil { return [] }
+        if (move == .power || move == .second) && mine.energy == 0 {
             return [beat(nil, nil, "No energy left. Strike, or block to get some back.")]
         }
         var beats = act(move, by: .mine)
         if outcome == nil { beats += act(wildMove(), by: .wild) }
         return beats
+    }
+
+    /// Gives back part of your health. Takes your turn.
+    public mutating func drinkPotion() -> [Beat] {
+        guard outcome == nil else { return [] }
+        let healed = min(mine.monster.maxHP - mine.hp, mine.monster.maxHP * Self.potionPercent / 100)
+        mine.hp += healed
+        mine.blocking = false
+        return [beat(.potion, .mine, "\(mine.monster.name) drinks a potion. \(healed) health back.")] + act(wildMove(), by: .wild)
+    }
+
+    /// You say the wild monster is a rare one. You get one guess, and a wrong one lets it attack.
+    public mutating func callRare() -> [Beat] {
+        guard outcome == nil, !hasGuessedRare else { return [] }
+        hasGuessedRare = true
+        if wild.monster.isRare {
+            spottedRare = true
+            return [beat(.cry(wild.monster), .wild, "Yes! It's a rare \(wild.monster.species.name)! Win, and you get its egg.")]
+        }
+        return [beat(nil, .wild, "No, just an ordinary \(wild.monster.species.name). It doesn't wait for you.")] + act(wildMove(), by: .wild)
     }
 
     // MARK: Rules
@@ -122,10 +148,12 @@ public struct Battle: Sendable {
             return [beat(nil, side, "\(title(side)) blocks and charges up.")]
         case .strike:
             return attack(from: side, power: 10, multiplier: 1, sound: .hit, name: "strikes")
-        case .power:
+        case .power, .second:
+            let element = move == .second ? me.second ?? me.element : me.element
             self[side].energy -= 1
-            return attack(from: side, power: 13, multiplier: me.element.multiplier(against: self[side.other].monster.element),
-                          sound: .attack(me.element), name: "uses \(me.element.powerMoveName)")
+            return attack(from: side, power: 13 * me.powerBonus,
+                          multiplier: element.multiplier(against: self[side.other].monster.element),
+                          sound: .attack(element), name: "uses \(element.powerMoveName)")
         }
     }
 
@@ -184,7 +212,20 @@ public struct SeededRandom: RandomNumberGenerator, Sendable {
     }
 }
 
-/// A simple player for tests and the demo: power moves while there's energy (even a weak one beats a strike), then strikes.
+/// Plays by itself.
 public enum Robot {
+    /// Power moves while there's energy, then strikes. For tests and the demo.
     public static func move(in b: Battle) -> Move { b.myEnergy > 0 ? .power : .strike }
+
+    /// Auto battle: block, then hit hard with whichever power works best.
+    public static func auto(in b: Battle) -> Move {
+        let foe = b.wildMonster.element
+        var best = Move.strike
+        if b.myEnergy > 0 {
+            best = .power
+            if let second = b.myMonster.second,
+               second.multiplier(against: foe) > b.myMonster.element.multiplier(against: foe) { best = .second }
+        }
+        return b.isCharged || b.myEnergy == Battle.maxEnergy || b.wildHP <= 8 ? best : .block
+    }
 }

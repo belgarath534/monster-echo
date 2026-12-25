@@ -16,8 +16,8 @@ final class SoundBoard {
         let speed = AVAudioUnitVarispeed()
     }
 
-    private static let names = Element.allCases.flatMap { ["cry_\($0.rawValue)", "attack_\($0.rawValue)"] }
-        + ["egg", "egg_hatch", "hit", "faint", "level_up", "crowd", "footsteps"]
+    private static let names = Species.allCases.map { "cry_\($0.rawValue)" } + Element.allCases.map { "attack_\($0.rawValue)" }
+        + ["egg", "egg_hatch", "hit", "faint", "level_up", "crowd", "footsteps", "coins", "anvil", "potion", "evolve"]
 
     private let engine = AVAudioEngine()
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
@@ -26,17 +26,16 @@ final class SoundBoard {
     private var buffers: [String: AVAudioPCMBuffer] = [:]
     private var music: AVAudioPlayer?
     private var track: Track?
-    private var ambience: AVAudioPlayer?
-    private var place: Place?
+    private var ambience: [String: AVAudioPlayer] = [:]
     /// Music steps back while someone is talking.
     var quietMusic = false { didSet { music?.setVolume(musicVolume, fadeDuration: 0.3) } }
     /// Even lower while a place's own sounds are playing.
-    private var musicVolume: Float { (quietMusic ? 0.12 : 0.35) * (place == nil ? 1 : 0.5) }
+    private var musicVolume: Float { (quietMusic ? 0.12 : 0.35) * (ambience.isEmpty ? 1 : 0.5) }
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         try? AVAudioSession.sharedInstance().setActive(true)
-        for _ in 0..<6 {
+        for _ in 0..<8 {
             let v = Voice()
             engine.attach(v.player)
             engine.attach(v.speed)
@@ -65,7 +64,7 @@ final class SoundBoard {
             MainActor.assumeIsolated {
                 self?.wake()
                 self?.music?.play()
-                self?.ambience?.play()
+                self?.ambience.values.forEach { $0.play() }
             }
         }
     }
@@ -78,20 +77,25 @@ final class SoundBoard {
 
     /// Plays a sound and says how many seconds it lasts. A rate above 1 is higher and faster: a young monster.
     @discardableResult
-    func play(_ name: String, pan: Float = 0, rate: Float = 1) -> Double {
+    func play(_ name: String, pan: Float = 0, rate: Float = 1, volume: Float = 1) -> Double {
         wake()
         guard engine.isRunning, let buffer = buffers[name] else { return 0 }
         let v = voices[next]
         next = (next + 1) % voices.count
         v.player.stop()
         v.player.pan = pan
+        v.player.volume = volume
         v.speed.rate = rate
         v.player.scheduleBuffer(buffer)
         v.player.play()
         return Double(buffer.frameLength) / format.sampleRate / Double(rate)
     }
 
-    func stopEffects() { voices.forEach { $0.player.stop() } }
+    func stopEffects() {
+        pending.forEach { $0.cancel() }
+        pending = []
+        voices.forEach { $0.player.stop() }
+    }
 
     func play(_ new: Track) {
         guard new != track || music?.isPlaying != true else { return }
@@ -108,21 +112,46 @@ final class SoundBoard {
         music?.play()
     }
 
-    /// The background of a place, or nil for none.
-    func ambience(_ new: Place?) {
-        guard new != place else { return }
-        place = new
-        ambience?.stop()
-        ambience = nil
-        music?.setVolume(musicVolume, fadeDuration: 0.5)
-        guard let new else { return }
-        guard let url = Bundle.main.url(forResource: "place_\(new.rawValue)", withExtension: "wav") else {
-            assertionFailure("Missing place: \(new.rawValue)")
-            return
+    /// A monster's cry. A baby's other parent answers inside it, and a rare one's cry echoes. Says how long it lasts.
+    @discardableResult
+    func cry(_ m: Monster, pan: Float = 0, rate: Float) -> Double {
+        let length = play("cry_\(m.species.rawValue)", pan: pan, rate: rate)
+        if let mix = m.cryMix { later(0.25) { $0.play("cry_\(mix.rawValue)", pan: pan, rate: rate * 1.1, volume: 0.55) } }
+        if m.isRare {
+            later(0.4) { $0.play("cry_\(m.species.rawValue)", pan: pan, rate: rate * 1.12, volume: 0.6) }
+            later(0.8) { $0.play("cry_\(m.species.rawValue)", pan: pan, rate: rate * 1.25, volume: 0.35) }
         }
-        ambience = try? AVAudioPlayer(contentsOf: url)
-        ambience?.numberOfLoops = -1
-        ambience?.volume = 0.7
-        ambience?.play()
+        return length + (m.isRare ? 0.8 : 0)
+    }
+
+    private var pending: [Task<Void, Never>] = []
+
+    private func later(_ seconds: Double, _ action: @escaping @MainActor (SoundBoard) -> Void) {
+        pending.removeAll { $0.isCancelled }
+        pending.append(Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if let self, !Task.isCancelled { action(self) }
+        })
+        if pending.count > 12 { pending.removeFirst(pending.count - 12) }
+    }
+
+    /// Background loops, such as a place and rain. An empty list is silence.
+    func ambience(_ names: [String]) {
+        for (name, player) in ambience where !names.contains(name) {
+            player.stop()
+            ambience[name] = nil
+        }
+        for name in names where ambience[name] == nil {
+            guard let url = Bundle.main.url(forResource: "place_\(name)", withExtension: "wav"),
+                  let player = try? AVAudioPlayer(contentsOf: url) else {
+                assertionFailure("Missing background: \(name)")
+                continue
+            }
+            player.numberOfLoops = -1
+            player.volume = 0.7
+            player.play()
+            ambience[name] = player
+        }
+        music?.setVolume(musicVolume, fadeDuration: 0.5)
     }
 }

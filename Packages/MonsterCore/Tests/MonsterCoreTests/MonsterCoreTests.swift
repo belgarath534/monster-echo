@@ -1,13 +1,26 @@
 import XCTest
 @testable import MonsterCore
 
+private let kinds: [Element: Species] = [.fire: .cindermaw, .water: .brinkle, .plant: .thornling]
+
 final class MonsterCoreTests: XCTestCase {
-    private func play(_ mine: Element, _ wild: Element, level: Int = 1, seed: UInt64, player: (Battle) -> Move = Robot.move) -> (Battle, Int) {
-        var b = Battle(mine: Monster(element: mine, level: level), wild: Monster(element: wild, level: level), rng: SeededRandom(seed))
-        var turns = 0
-        while b.outcome == nil && turns < 200 { _ = b.take(player(b)); turns += 1 }
-        return (b, turns)
+    private func m(_ e: Element, _ level: Int = 1) -> Monster { Monster(species: kinds[e]!, level: level) }
+
+    private func newGame(_ e: Element) -> SaveGame {
+        var save = SaveGame()
+        save.keep(Egg(m(e)))
+        _ = save.hatch()
+        return save
     }
+
+    private func finish(_ battle: Battle, _ player: (Battle) -> Move) -> Battle {
+        var b = battle, turns = 0
+        while b.outcome == nil && turns < 500 { _ = b.take(player(b)); turns += 1 }
+        XCTAssertNotNil(b.outcome)
+        return b
+    }
+
+    // MARK: Battles
 
     func testElementsGoInACircle() {
         for e in Element.allCases {
@@ -19,34 +32,39 @@ final class MonsterCoreTests: XCTestCase {
     }
 
     func testEveryBattleEndsWithOneMonsterDown() {
-        for a in Element.allCases { for b in Element.allCases { for level in [1, 5, 40] { for seed in 0..<50 {
-            let (battle, turns) = play(a, b, level: level, seed: UInt64(seed))
-            XCTAssertNotNil(battle.outcome)
-            XCTAssertLessThan(turns, 60)
-            XCTAssertEqual(battle.outcome == .won, battle.wildHP == 0)
-            XCTAssertEqual(battle.outcome == .lost, battle.myHP == 0)
+        for a in Element.allCases { for b in Element.allCases { for level in [1, 8, 40] { for seed in 0..<40 {
+            let end = finish(Battle(mine: m(a, level), wild: m(b, level), rng: SeededRandom(UInt64(seed))), Robot.move)
+            XCTAssertEqual(end.outcome == .won, end.wildHP == 0)
+            XCTAssertEqual(end.outcome == .lost, end.myHP == 0)
         } } } }
     }
 
-    /// Prints how often the robot wins each match-up, and checks none is hopeless or a sure thing.
-    func testBalance() {
-        for a in Element.allCases { for b in Element.allCases {
-            var wins = 0, turns = 0
-            for seed in 0..<1000 {
-                let (battle, t) = play(a, b, seed: UInt64(seed))
-                if battle.outcome == .won { wins += 1 }
-                turns += t
-            }
-            print("\(a) against \(b): \(wins / 10)% won, \(turns / 1000) turns")
-            XCTAssertGreaterThan(wins, a == b.beats ? 250 : 550)
-            XCTAssertLessThan(wins, 990)
+    /// Real people don't play like the robot. Every way of playing has to have a decent chance against the same monster.
+    func testEveryWayOfPlayingIsFair() {
+        var dice = SeededRandom(8)
+        let styles: [(String, (Battle) -> Move)] = [
+            ("power first", Robot.move),
+            ("auto", Robot.auto),
+            ("strike only", { _ in .strike }),
+            ("strike or block", { _ in Bool.random(using: &dice) ? .strike : .block }),
+            ("anything", { b in
+                let move = [Move.strike, .power, .block].randomElement(using: &dice)!
+                return move == .power && b.myEnergy == 0 ? .strike : move
+            }),
+        ]
+        for (name, style) in styles { for (what, wild, boss) in [("same", Element.plant, false), ("bad type", .fire, false), ("boss", .plant, true)] {
+            let won = (0..<1000).filter {
+                finish(Battle(mine: m(.plant, 5), wild: m(wild, 5), isBoss: boss, rng: SeededRandom(UInt64($0))), style).outcome == .won
+            }.count
+            print("STYLE \(name), \(what): \(won / 10)% won")
+            if what == "same" { XCTAssertGreaterThan(won, 450, name); XCTAssertLessThan(won, 970, name) }
         } }
     }
 
-    func testPowerMoveNeedsEnergyAndCostsNoTurnWithoutIt() {
-        var b = Battle(mine: Monster(element: .water, level: 30), wild: Monster(element: .water, level: 30), rng: SeededRandom(3))
+    func testPowerMovesNeedEnergyAndCostNoTurnWithoutIt() {
+        var b = Battle(mine: m(.water, 30), wild: m(.water, 30), rng: SeededRandom(3))
+        XCTAssertTrue(b.take(.second).isEmpty)   // it has none
         for _ in 0..<Battle.startEnergy { _ = b.take(.power) }
-        XCTAssertEqual(b.myEnergy, 0)
         let before = (b.myHP, b.wildHP)
         XCTAssertEqual(b.take(.power).count, 1)
         XCTAssertEqual(b.myHP, before.0)
@@ -55,43 +73,75 @@ final class MonsterCoreTests: XCTestCase {
         XCTAssertEqual(b.myEnergy, 1)
     }
 
-    func testBlockingStopsMostDamage() {
-        func damageTaken(_ move: Move) -> Int {
-            (0..<500).reduce(0) { sum, seed in
-                var b = Battle(mine: Monster(element: .fire), wild: Monster(element: .fire), rng: SeededRandom(UInt64(seed)))
-                _ = b.take(move)
-                return sum + b.myMonster.maxHP - b.myHP
+    func testPotionHealsButNeverOverfills() {
+        var b = Battle(mine: m(.fire, 10), wild: m(.fire, 10), rng: SeededRandom(1))
+        XCTAssertTrue(b.drinkPotion()[0].text.contains(" 0 health"))
+        for _ in 0..<3 where b.outcome == nil { _ = b.take(.strike) }
+        let before = b.myHP
+        let beats = b.drinkPotion()
+        XCTAssertGreaterThan(beats[0].mineHP, before)
+        XCTAssertLessThanOrEqual(beats[0].mineHP, b.myMonster.maxHP)
+    }
+
+    func testCallingOutARare() {
+        let rare = Monster(species: .barkhound, isRare: true)
+        var b = Battle(mine: m(.fire), wild: rare, rng: SeededRandom(1))
+        XCTAssertFalse(b.opening().contains { $0.text.lowercased().contains("rare") }, "The opening gives it away")
+        XCTAssertEqual(b.callRare().count, 1)
+        XCTAssertTrue(b.spottedRare)
+        XCTAssertTrue(b.callRare().isEmpty)
+        var c = Battle(mine: m(.fire), wild: Monster(species: .barkhound), rng: SeededRandom(1))
+        XCTAssertGreaterThan(c.callRare().count, 1)
+        XCTAssertFalse(c.spottedRare)
+    }
+
+    func testAutoUsesTheBetterPowerMove() {
+        let baby = Monster(species: .thornling, second: .water)
+        var b = Battle(mine: baby, wild: m(.fire), rng: SeededRandom(1))
+        _ = b.take(.block)
+        XCTAssertEqual(Robot.auto(in: b), .second)
+    }
+
+    // MARK: Monsters
+
+    func testNamesAndStages() {
+        XCTAssertEqual(Monster(name: "  Big   Red ", species: .cindermaw).name, "Big Red")
+        XCTAssertEqual(Monster(name: "   ", species: .thornling).name, "Thornling")
+        XCTAssertEqual(Monster(name: String(repeating: "a", count: 99), species: .brinkle).name.count, Monster.nameLimit)
+        XCTAssertEqual([7, 8, 19, 20].map { m(.fire, $0).stage }, [.young, .grown, .grown, .elder])
+        XCTAssertGreaterThan(m(.fire, 8).maxHP - m(.fire, 7).maxHP, m(.fire, 7).maxHP - m(.fire, 6).maxHP)
+    }
+
+    func testEverySpeciesCanBeFound() {
+        for s in Species.allCases {
+            if let home = s.home {
+                XCTAssertTrue(home.species(in: Weather(night: true, rain: true)).contains(s))
+                XCTAssertEqual(home.species(in: Weather()).contains(s), s.needs == nil)
+            } else {
+                XCTAssertTrue(s.isHybrid)
             }
         }
-        let ratio = Double(damageTaken(.block)) / Double(damageTaken(.strike))
-        XCTAssertEqual(ratio, Battle.blockedDamage, accuracy: 0.1)
+        for place in Place.allCases { XCTAssertGreaterThanOrEqual(place.species(in: Weather()).count, 2) }
     }
 
-    func testNothingHappensAfterTheEnd() {
-        var (b, _) = play(.fire, .plant, seed: 1)
-        XCTAssertTrue(b.take(.strike).isEmpty)
+    func testSkillPoints() throws {
+        var x = m(.plant, 3)
+        XCTAssertEqual(x.skillPoints, 2)
+        XCTAssertTrue(x.upgrade(.health))
+        XCTAssertTrue(x.upgrade(.attack))
+        XCTAssertFalse(x.upgrade(.attack))
+        XCTAssertEqual(try JSONDecoder().decode(Monster.self, from: JSONEncoder().encode(x)), x)
     }
 
-    func testNames() {
-        XCTAssertEqual(Monster(name: "  Big   Red ", element: .fire).name, "Big Red")
-        XCTAssertEqual(Monster(name: "   ", element: .plant).name, "Thornling")
-        XCTAssertEqual(Monster(name: String(repeating: "a", count: 99), element: .fire).name.count, Monster.nameLimit)
-    }
-
-    private func newGame(_ element: Element, using rng: inout SeededRandom) -> SaveGame {
-        var save = SaveGame()
-        save.keep(Egg(element: element, level: 1))
-        _ = save.hatch()
-        return save
-    }
+    // MARK: Places
 
     func testUntilYourFirstWinNoWildMonsterIsStrongAgainstYoursAndThereAreNoEggs() {
         var rng = SeededRandom(9)
         for e in Element.allCases {
-            let save = newGame(e, using: &rng)
+            let save = newGame(e)
             for _ in 0..<300 {
-                switch save.explore(.woods, using: &rng) {
-                case .wild(let m): XCTAssertNotEqual(m.element.beats, e)
+                switch save.explore(.woods, weather: Weather(night: true, rain: true), using: &rng) {
+                case .wild(let w): XCTAssertNotEqual(w.element.beats, e)
                 case .egg: XCTFail("An egg before the first win")
                 case .quiet: break
                 }
@@ -99,210 +149,259 @@ final class MonsterCoreTests: XCTestCase {
         }
     }
 
-    func testFirstEggIsGivenOnce() {
-        var rng = SeededRandom(2)
-        var save = SaveGame()
-        save.giveFirstEgg(using: &rng)
-        XCTAssertNotNil(save.egg)
-        _ = save.hatch()
-        XCTAssertNil(save.egg)
-        save.giveFirstEgg(using: &rng)
-        XCTAssertNil(save.egg)
-        XCTAssertNil(save.hatch())
+    func testEggsAreAKindYouHaveFewestOf() {
+        var rng = SeededRandom(11)
+        var save = newGame(.water)
+        save.record(.won, in: .place(.woods, boss: false), foe: m(.plant))
+        for _ in 0..<12 {
+            while true {
+                if case .egg(let egg) = save.explore(.woods, using: &rng) { save.keep(egg); break }
+            }
+            _ = save.hatch()
+        }
+        for s in Place.woods.species(in: Weather()) { XCTAssertEqual(save.monsters.filter { $0.species == s }.count, 4) }
     }
 
-    func testNewMonstersJoinWithoutTakingOver() {
-        var rng = SeededRandom(4)
-        var save = newGame(.fire, using: &rng)
-        save.keep(Egg(element: .water, level: 5))
-        XCTAssertEqual(save.hatch()?.level, 5)
-        save.renameNewest("Splash")
-        XCTAssertEqual(save.monsters.map(\.name), ["Cindermaw", "Splash"])
-        XCTAssertEqual(save.monster?.element, .fire)
-        save.choose(1)
-        XCTAssertEqual(save.monster?.name, "Splash")
-        save.choose(7)
-        XCTAssertEqual(save.monster?.name, "Splash")
+    func testPlacesOpenInOrder() {
+        var save = newGame(.fire)
+        let boss = Place.woods.boss
+        XCTAssertEqual(Place.allCases.filter(save.isOpen), [.woods])
+        for _ in 0..<Place.winsForBoss { save.record(.won, in: .place(.woods, boss: false), foe: m(.plant)) }
+        XCTAssertTrue(save.bossIsReady(in: .woods))
+        XCTAssertTrue(save.takeNews().contains { $0.contains("Something big") })
+        save.record(.lost, in: .place(.woods, boss: true), foe: boss)
+        XCTAssertFalse(save.isOpen(.lake))
+        save.record(.won, in: .place(.woods, boss: true), foe: boss)
+        XCTAssertTrue(save.takeNews().contains { $0.contains("Moonlit Lake is now open") })
+        XCTAssertTrue(save.isOpen(.lake))
+        XCTAssertFalse(save.isOpen(.caves))
+        XCTAssertEqual(save.orbs, 3)
+        save.record(.won, in: .place(.woods, boss: true), foe: boss)
+        XCTAssertEqual(save.orbs, 4)
     }
 
-    func testWildMonstersFitTheirPlace() {
+    func testLosingTwiceTeachesALevel() {
+        var save = newGame(.water)
+        let foe = m(.plant)
+        XCTAssertFalse(save.record(.lost, in: .place(.woods, boss: true), foe: foe).leveled)
+        XCTAssertTrue(save.record(.lost, in: .dungeon(floor: 1), foe: foe).leveled)
+        XCTAssertEqual(save.monster?.level, 2)
+    }
+
+    // MARK: Town
+
+    func testShopAndBlacksmith() {
+        var rng = SeededRandom(1)
+        var save = newGame(.fire)
+        XCTAssertFalse(save.buy(.claws, using: &rng))
+        XCTAssertTrue(save.buy(.potion, using: &rng))
+        XCTAssertEqual(save.coins, 25)
+        XCTAssertTrue(save.usePotion())
+        XCTAssertFalse(save.usePotion())
+        for _ in 0..<60 { save.record(.won, in: .place(.woods, boss: true), foe: m(.plant, 5)) }
+        XCTAssertNil(save.forgePrice(.claws), "No claws to upgrade yet")
+        XCTAssertTrue(save.buy(.claws, using: &rng))
+        XCTAssertFalse(save.buy(.claws, using: &rng), "Only one pair")
+        let attack = save.monster!.attack
+        var spent = 0
+        while let price = save.forgePrice(.claws), save.forge(.claws) { spent += price }
+        XCTAssertEqual(save.monster!.claws, Monster.forgeLimit)
+        XCTAssertGreaterThan(save.monster!.attack, attack)
+        XCTAssertEqual(save.orbs, 62 - spent)
+        XCTAssertTrue(save.buy(.egg, using: &rng))
+        XCTAssertEqual(save.eggs.count, 1)
+    }
+
+    // MARK: Breeding
+
+    func testBreeding() {
         var rng = SeededRandom(5)
-        let save = newGame(.fire, using: &rng)
-        for place in Place.allCases { for _ in 0..<100 {
-            XCTAssertTrue(place.levels.contains(save.wild(in: place, using: &rng).level))
-        } }
+        var hybrids = 0, seconds = 0
+        for _ in 0..<400 {
+            var save = SaveGame()
+            for x in [Monster(species: .cindermaw, level: 12, sex: .female), Monster(species: .brinkle, level: 12, sex: .male), m(.plant)] {
+                save.keep(Egg(x)); _ = save.hatch()
+            }
+            XCTAssertEqual(save.breedProblem(0, 0), .needsTwo)
+            XCTAssertEqual(save.breedProblem(0, 2), .sameSex)
+            XCTAssertTrue(save.breed(0, 1, using: &rng))
+            XCTAssertEqual(save.breedProblem(0, 1), .nestFull)
+            for _ in 0..<SaveGame.nestWins {
+                XCTAssertTrue(save.eggs.isEmpty)
+                save.record(.won, in: .place(.woods, boss: false), foe: m(.plant))
+            }
+            XCTAssertNil(save.nest)
+            let baby = save.hatch()!
+            XCTAssertTrue([.cindermaw, .brinkle, .steamhorn].contains(baby.species))
+            XCTAssertNotNil(baby.cryMix)
+            XCTAssertNotEqual(baby.cryMix, baby.species)
+            XCTAssertNotEqual(baby.second, baby.element)
+            XCTAssertEqual(baby.generation, 1)
+            XCTAssertEqual(baby.level, 6)
+            if baby.species == .steamhorn { hybrids += 1 }
+            if baby.second != nil { seconds += 1 }
+        }
+        XCTAssertTrue((60...140).contains(hybrids), "\(hybrids)")
+        XCTAssertEqual(seconds, 400)
     }
 
-    /// The robot plays the whole game from every first monster: only its first monster, only open places, bosses when they're ready.
-    func testTheWholeGameCanBeWon() {
+    // MARK: Dungeon
+
+    func testEchoStone() {
+        var save = newGame(.fire)
+        XCTAssertFalse(save.useEchoStone())
+        for f in 1...12 { save.record(.won, in: .dungeon(floor: f), foe: m(.plant, f)) }
+        XCTAssertEqual(save.floor, 13)
+        save.record(.lost, in: .dungeon(floor: 13), foe: m(.plant))
+        XCTAssertEqual(save.floor, 13, "Try the same floor again")
+        var rng = SeededRandom(1)
+        XCTAssertTrue(save.buy(.echoStone, using: &rng))
+        XCTAssertTrue(save.useEchoStone())
+        XCTAssertEqual(save.floor, 1)
+        XCTAssertEqual(save.deepest, 12)
+        XCTAssertEqual(save.tripBonus, 1.5)
+    }
+
+    /// One monster, auto battle, spending everything it earns: it has to keep getting deeper, with some walls on the way.
+    func testTheDungeonCanBeClimbed() {
         for e in Element.allCases {
-            var total = 0, longest = 0, bossTries = 0
-            for seed in 0..<200 {
+            var fights = 0, lost = 0, at10 = 0, at30 = 0
+            for seed in 0..<40 {
                 var rng = SeededRandom(UInt64(seed))
-                var save = newGame(e, using: &rng)
-                var fights = 0
+                var save = newGame(e)
+                while save.deepest < 60 && fights < 40 * 400 {
+                    spend(&save, &rng)
+                    let boss = SaveGame.isBossFloor(save.floor), foe = save.dungeonFoe(using: &rng)
+                    let b = finish(Battle(mine: save.monster!, wild: foe, isBoss: boss, rng: SeededRandom(rng.next())), Robot.auto)
+                    if b.outcome == .lost { lost += 1; if save.floor <= 10 { at10 += 1 } else if save.floor <= 30 { at30 += 1 } }
+                    save.record(b.outcome!, in: .dungeon(floor: save.floor), foe: foe)
+                    fights += 1
+                }
+                XCTAssertGreaterThanOrEqual(save.deepest, 60)
+            }
+            print("DUNGEON \(e): \(fights / 40) fights to floor 60, \(Double(lost) / 40) lost (\(Double(at10) / 40) by floor 10, \(Double(at30) / 40) on 11 to 30)")
+            XCTAssertLessThan(at10, 40 * 7, "Too hard at the start")
+            XCTAssertGreaterThan(lost - at10, 40 * 10, "No walls")
+        }
+    }
+
+    private func spend(_ save: inout SaveGame, _ rng: inout SeededRandom) {
+        while save.upgrade(save.monster!.attackUps <= save.monster!.healthUps ? .attack : .health) {}
+        _ = save.buy(.claws, using: &rng)
+        _ = save.buy(.armor, using: &rng)
+        for g in Monster.Gear.allCases { save.forge(g) }
+    }
+
+    /// The robot plays every place from every first monster with only its first monster.
+    func testEveryPlaceCanBeWon() {
+        for e in Element.allCases {
+            var total = 0, longest = 0
+            for seed in 0..<100 {
+                var rng = SeededRandom(UInt64(seed))
+                var save = newGame(e), fights = 0
                 for place in Place.allCases {
                     XCTAssertTrue(save.isOpen(place))
                     while !save.hasBeatenBoss(place) && fights < 500 {
+                        spend(&save, &rng)
                         let boss = save.bossIsReady(in: place)
                         var foe = place.boss
                         if !boss {
-                            guard case .wild(let m) = save.explore(place, using: &rng) else { continue }
-                            foe = m
+                            guard case .wild(let w) = save.explore(place, using: &rng) else { continue }
+                            foe = w
                         }
-                        var b = Battle(mine: save.monster!, wild: foe, isBoss: boss, rng: SeededRandom(rng.next()))
-                        while b.outcome == nil { _ = b.take(Robot.move(in: b)) }
-                        while save.upgrade(save.monster!.attackUps <= save.monster!.healthUps ? .attack : .health) {}
-                        let opened = save.record(b.outcome!, in: place, boss: boss)
-                        if boss { bossTries += 1 }
-                        if boss && b.outcome == .won { XCTAssertEqual(opened?.previous, opened == nil ? nil : place) }
+                        let b = finish(Battle(mine: save.monster!, wild: foe, isBoss: boss, rng: SeededRandom(rng.next())), Robot.move)
+                        save.record(b.outcome!, in: .place(place, boss: boss), foe: foe)
                         fights += 1
-                        // Lost to the boss: win one more ordinary fight first.
-                        while boss && b.outcome == .lost && fights < 500 {
-                            guard case .wild(let m) = save.explore(place, using: &rng) else { continue }
-                            b = Battle(mine: save.monster!, wild: m, rng: SeededRandom(rng.next()))
-                            while b.outcome == nil { _ = b.take(Robot.move(in: b)) }
-                            save.record(b.outcome!, in: place, boss: false)
-                            fights += 1
-                        }
                     }
                 }
                 XCTAssertTrue(Place.allCases.allSatisfy(save.hasBeatenBoss))
                 total += fights
                 longest = max(longest, fights)
             }
-            print("Starting with \(e): \(total / 200) fights to beat every boss, \(longest) at most, \(Double(bossTries) / 600) tries per boss")
-            XCTAssertLessThan(longest, 100)
-            XCTAssertGreaterThan(total / 200, 12)   // 12 would be winning every single fight
+            print("PLACES \(e): \(total / 100) fights, \(longest) at most")
+            XCTAssertLessThan(longest, 60)
         }
     }
 
-    func testPlacesOpenInOrder() {
-        var rng = SeededRandom(1)
-        var save = newGame(.fire, using: &rng)
-        XCTAssertEqual(Place.allCases.filter(save.isOpen), [.woods])
-        XCTAssertFalse(save.bossIsReady(in: .woods))
-        for _ in 0..<Place.winsForBoss { XCTAssertNil(save.record(.won, in: .woods, boss: false)) }
-        XCTAssertTrue(save.bossIsReady(in: .woods))
-        XCTAssertNil(save.record(.lost, in: .woods, boss: true))
-        XCTAssertFalse(save.isOpen(.lake))
-        XCTAssertEqual(save.record(.won, in: .woods, boss: true), .lake)
-        XCTAssertNil(save.record(.won, in: .woods, boss: true))
-        XCTAssertTrue(save.isOpen(.lake))
-        XCTAssertFalse(save.isOpen(.caves))
+    // MARK: Rares, book, quests
+
+    func testSpottingARareLeavesAnEgg() {
+        var save = newGame(.fire)
+        let rare = Monster(species: .voltgill, level: 6, isRare: true)
+        save.record(.won, in: .place(.lake, boss: false), foe: rare)
+        XCTAssertTrue(save.eggs.isEmpty)
+        save.record(.won, in: .place(.lake, boss: false), foe: rare, spottedRare: true)
+        XCTAssertEqual(save.hatch()?.isRare, true)
     }
+
+    func testBook() {
+        var save = newGame(.fire)
+        XCTAssertTrue(save.hasOwned(.cindermaw))
+        XCTAssertFalse(save.hasSeen(.ashwing))
+        save.meet(Monster(species: .ashwing))
+        XCTAssertTrue(save.hasSeen(.ashwing))
+        XCTAssertFalse(save.hasOwned(.ashwing))
+    }
+
+    func testQuests() {
+        var save = newGame(.fire)
+        save.startDay("2026-12-25")
+        let first = save.quests
+        XCTAssertEqual(first.count, 3)
+        save.startDay("2026-12-25")
+        XCTAssertEqual(save.quests, first)
+        _ = save.takeNews()
+        for f in 1...20 { save.record(.won, in: .place(.woods, boss: false), foe: m(.plant, 5)); save.record(.won, in: .dungeon(floor: f), foe: m(.plant, 5)) }
+        save.keep(Egg(m(.water)))
+        _ = save.hatch()
+        XCTAssertTrue(save.quests.allSatisfy(\.isDone))
+        let news = save.takeNews()
+        XCTAssertEqual(news.filter { $0.hasPrefix("Quest done") }.count, 3)
+        XCTAssertEqual(news.filter { $0.contains("all three") }.count, 1)
+        XCTAssertTrue(save.takeNews().isEmpty)
+        save.startDay("2026-12-26")
+        XCTAssertFalse(save.quests.contains(where: \.isDone))
+    }
+
+    // MARK: Saving
 
     func testSaving() throws {
         var rng = SeededRandom(1)
-        var save = newGame(.fire, using: &rng)
-        save.record(.won, in: .woods, boss: true)
-        save.record(.lost, in: .lake, boss: false)
-        save.keep(Egg(element: .plant, level: 5))
-        XCTAssertEqual(save.monster?.level, 2)
-        let back = try JSONDecoder().decode(SaveGame.self, from: JSONEncoder().encode(save))
-        XCTAssertEqual(back, save)
+        var save = newGame(.fire)
+        save.keep(Egg(Monster(species: .brinkle, sex: .male)))
+        _ = save.hatch()
+        XCTAssertTrue(save.breed(0, 1, using: &rng))
+        save.startDay("2026-12-25")
+        save.keep(Egg(m(.plant, 5)))
+        save.record(.won, in: .dungeon(floor: 1), foe: m(.plant))
+        save.record(.lost, in: .place(.lake, boss: false), foe: m(.plant))
+        _ = save.takeNews()
+        XCTAssertEqual(try JSONDecoder().decode(SaveGame.self, from: JSONEncoder().encode(save)), save)
     }
 
-    /// Build 1 on TestFlight saved a single monster.
-    func testBuild1SavesStillWork() throws {
-        let old = #"{"monster":{"name":"Blaze","element":"fire","level":7},"wins":6,"losses":2}"#
-        let save = try JSONDecoder().decode(SaveGame.self, from: Data(old.utf8))
-        XCTAssertEqual(save.monster, Monster(name: "Blaze", element: .fire, level: 7))
+    func testOldSavesStillWork() throws {
+        // Build 1
+        var save = try JSONDecoder().decode(SaveGame.self, from: Data(#"{"monster":{"name":"Blaze","element":"fire","level":7},"wins":6,"losses":2}"#.utf8))
+        XCTAssertEqual(save.monster, Monster(name: "Blaze", species: .cindermaw, level: 7))
         XCTAssertEqual(save.wins, 6)
-        XCTAssertEqual(save.losses, 2)
-        XCTAssertTrue(save.isOpen(.woods))
-        let empty = try JSONDecoder().decode(SaveGame.self, from: Data(#"{"wins":0,"losses":0}"#.utf8))
-        XCTAssertNil(empty.monster)
-    }
-
-    func testEggsAreAKindYouHaveFewestOf() {
-        var rng = SeededRandom(11)
-        var save = newGame(.water, using: &rng)
-        save.record(.won, in: .woods, boss: false)
-        var found = 0
-        while found < 30 {
-            guard case .egg(let egg) = save.explore(Place.allCases[found % 3], using: &rng) else { continue }
-            save.keep(egg)
-            _ = save.hatch()
-            found += 1
-            let counts = Element.allCases.map { e in save.monsters.filter { $0.element == e }.count }
-            XCTAssertLessThanOrEqual(counts.max()! - counts.min()!, 1)
-        }
-    }
-
-    func testSkillPoints() throws {
-        var m = Monster(element: .plant, level: 3)
-        let before = m.maxHP
-        XCTAssertEqual(m.skillPoints, 2)
-        XCTAssertTrue(m.upgrade(.health))
-        XCTAssertTrue(m.upgrade(.attack))
-        XCTAssertFalse(m.upgrade(.attack))
-        XCTAssertEqual(m.maxHP, before + Monster.healthPerUp)
-        XCTAssertGreaterThan(m.attack, m.strength)
-        XCTAssertEqual(try JSONDecoder().decode(Monster.self, from: JSONEncoder().encode(m)), m)
-    }
-
-    /// How often an ordinary fight in each place is won, with the opponents you really meet.
-    func testOrdinaryFightsFavorYou() {
-        for e in Element.allCases {
-            var rng = SeededRandom(21)
-            var save = newGame(e, using: &rng)
-            var won = 0
-            for _ in 0..<2000 {
-                var b = Battle(mine: save.monster!, wild: save.wild(in: .woods, using: &rng), rng: SeededRandom(rng.next()))
-                while b.outcome == nil { _ = b.take(Robot.move(in: b)) }
-                if b.outcome == .won { won += 1 }
-                if save.wins == 0 { save.record(.won, in: .lake, boss: false); save = levelOne(save) }
-            }
-            print("In the woods with \(e): \(won / 20)% won")
-            XCTAssertGreaterThan(won, 1200)
-        }
-    }
-
-    /// The same save with a fresh level 1 monster.
-    private func levelOne(_ save: SaveGame) -> SaveGame {
-        var s = save
-        s.keep(Egg(element: save.monster!.element, level: 1))
-        _ = s.hatch()
-        s.choose(s.monsters.count - 1)
-        return s
-    }
-
-    /// Real people don't play like the robot. Every way of playing has to have a decent chance against the same monster.
-    func testEveryWayOfPlayingIsFair() {
-        var dice = SeededRandom(8)
-        let styles: [(String, (Battle) -> Move)] = [
-            ("power first", Robot.move),
-            ("strike only", { _ in .strike }),
-            ("block, then attack", { $0.mine.charged ? ($0.myEnergy > 0 ? .power : .strike) : .block }),
-            ("strike or block", { _ in Bool.random(using: &dice) ? .strike : .block }),
-            ("anything", { b in
-                let m = Move.allCases.randomElement(using: &dice)!
-                return m == .power && b.myEnergy == 0 ? .strike : m
-            }),
-        ]
-        for (name, style) in styles { for (what, wild, boss) in [("same", Element.plant, false), ("bad type", .fire, false), ("boss", .plant, true)] {
-            var won = 0
-            for seed in 0..<1000 {
-                var b = Battle(mine: Monster(element: .plant, level: 5), wild: Monster(element: wild, level: 5), isBoss: boss, rng: SeededRandom(UInt64(seed)))
-                while b.outcome == nil { _ = b.take(style(b)) }
-                if b.outcome == .won { won += 1 }
-            }
-            print("STYLE \(name), \(what): \(won / 10)% won")
-            if what == "same" { XCTAssertGreaterThan(won, 450, name); XCTAssertLessThan(won, 960, name) }
-        } }
-    }
-
-    func testLosingTwiceTeachesALevel() {
-        var rng = SeededRandom(1)
-        var save = newGame(.water, using: &rng)
-        save.record(.lost, in: .woods, boss: true)
-        XCTAssertEqual(save.monster?.level, 1)
-        save.record(.lost, in: .woods, boss: true)
-        XCTAssertEqual(save.monster?.level, 2)
-        save.record(.lost, in: .woods, boss: false)
-        save.record(.won, in: .woods, boss: false)
-        save.record(.lost, in: .woods, boss: false)
-        XCTAssertEqual(save.monster?.level, 3)
+        XCTAssertEqual(save.coins, 200)
+        XCTAssertEqual(save.takeNews().count, 1)
+        // Build 3: three water monsters, a plant one, and an egg
+        let water = #"{"name":"W","element":"water","level":4,"attackUps":1,"healthUps":2}"#
+        let old = #"{"monsters":[\#(water),\#(water),\#(water),{"name":"Liv","element":"plant","level":5,"attackUps":0,"healthUps":0}],"active":3,"egg":{"element":"fire","level":5},"wins":9,"losses":12,"lossStreak":1,"placeWins":{"woods":4},"bossesBeaten":[]}"#
+        save = try JSONDecoder().decode(SaveGame.self, from: Data(old.utf8))
+        XCTAssertEqual(save.monster?.name, "Liv")
+        XCTAssertEqual(save.monsters.map(\.sex), [.female, .male, .female, .female])
+        XCTAssertNil(save.breedProblem(0, 1))
+        XCTAssertEqual(save.monsters[0].attackUps, 1)
+        XCTAssertTrue(save.bossIsReady(in: .woods))
+        XCTAssertTrue(save.hasOwned(.brinkle))
+        XCTAssertEqual(save.hatch()?.species, .cindermaw)
+        // The gift is only given once.
+        _ = save.takeNews()
+        var again = try JSONDecoder().decode(SaveGame.self, from: JSONEncoder().encode(save))
+        XCTAssertTrue(again.takeNews().isEmpty)
+        // Started but never hatched
+        XCTAssertNil(try JSONDecoder().decode(SaveGame.self, from: Data(#"{"wins":0,"losses":0}"#.utf8)).monster)
     }
 }

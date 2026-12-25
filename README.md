@@ -10,7 +10,7 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
 
 Three places to explore: Whispering Woods, Moonlit Lake and Ember Caves. Find wild monsters and eggs, collect monsters and pick
 who fights. Three wins in a place wake its boss, and beating the boss opens the next place.
-Not yet: breeding, evolving, more than three kinds of monster.
+Not yet: breeding, evolving, more than three kinds of monster. The full list is in `docs/ROADMAP.md`.
 
 ## Layout
 

@@ -24,4 +24,7 @@ Choosing sound effects. Music is next, then the game itself.
 
 ## Music
 
-- `music/arena-1-orchestra.mp3`, `music/arena-2-metal.mp3`: two 30-second samples for arena battles. One gets picked.
+- `music/arena.mp3`: arena battles (orchestra). Approved.
+- `music/boss.mp3`: boss battles (metal). Approved.
+- `music/arena-loop.m4a`, `music/boss-loop.m4a`: looping versions, made by `tools/make_loops.py`. Waiting for approval.
+- Still needed: menu, exploring, winning, losing.

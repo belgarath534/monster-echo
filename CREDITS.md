@@ -8,4 +8,4 @@
 
 ## Music
 
-- Arena samples: made with ElevenLabs Music.
+- Arena and boss music: made with ElevenLabs Music.

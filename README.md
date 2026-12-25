@@ -18,3 +18,6 @@ Choosing sound effects. Music is next, then the game itself.
 - `sounds/batch-2/`: three new fire cries. `cry_fire_2_beast` was picked as the fire monster.
 - `sounds/batch-3/`: young, evolved and fire-and-water baby cries made from the beast. Waiting for approval.
   `sounds/fire-family.mp3` plays all three, numbered.
+- `sounds/batch-4/`: one egg sound and one hatching sound for every monster (the fire and water eggs in batch 1 were
+  rejected), plus getting hit, fainting, level up and the arena crowd. Waiting for approval.
+  `sounds/egg-and-battle.mp3` plays all six, numbered.

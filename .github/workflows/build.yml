@@ -21,7 +21,9 @@ jobs:
 
   ios-build:
     name: iPhone build
-    runs-on: macos-15
+    # GitHub's Intel Macs: a separate pool from the Apple-chip Macs, which are often too busy.
+    # Set the repo variable CHECK_RUNNER (for example to macos-latest or xcode-27) to use another.
+    runs-on: ${{ vars.CHECK_RUNNER || 'macos-26-intel' }}
     steps:
       - uses: actions/checkout@v4
       - name: Generate Xcode project

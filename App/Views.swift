@@ -171,7 +171,7 @@ struct BattleView: View {
             BigButton(title: "Strike", hint: "A normal attack.") { game.choose(.strike) }
             BigButton(title: "\(b.myMonster.element.powerMoveName), \(b.myEnergy) energy",
                       hint: "A strong attack. Uses 1 energy.") { game.choose(.power) }
-            BigButton(title: "Block", hint: "Halves the next hit and gives you 1 energy.") { game.choose(.block) }
+            BigButton(title: "Block", hint: "Stops most of the next hit, gives you 1 energy, and makes your next attack much stronger.") { game.choose(.block) }
             BigButton(title: "Status", hint: "Says how both monsters are doing.") { game.sayStatus() }
             Button("Run Away") { game.goBack() }.font(.title3).padding()
         }

@@ -34,13 +34,17 @@ public struct Battle: Sendable {
         var hp: Int
         var energy = Battle.startEnergy
         var blocking = false
+        /// Blocked last turn: the next attack is stronger.
+        var charged = false
         init(_ m: Monster) { monster = m; hp = m.maxHP }
     }
 
     public static let startEnergy = 2
     public static let maxEnergy = 3
     /// Ordinary wild monsters hit a touch softer than yours. Bosses don't.
-    static let wildDamage = 0.97
+    static let wildDamage = 0.955
+    static let blockedDamage = 0.25
+    static let chargedDamage = 1.4
 
     private(set) var mine: Fighter
     private(set) var wild: Fighter
@@ -114,9 +118,10 @@ public struct Battle: Sendable {
         case .block:
             self[side].blocking = true
             self[side].energy = min(Self.maxEnergy, self[side].energy + 1)
-            return [beat(nil, side, "\(title(side)) blocks and gets energy back.")]
+            self[side].charged = true
+            return [beat(nil, side, "\(title(side)) blocks and charges up.")]
         case .strike:
-            return attack(from: side, power: 8, multiplier: 1, sound: .hit, name: "strikes")
+            return attack(from: side, power: 10, multiplier: 1, sound: .hit, name: "strikes")
         case .power:
             self[side].energy -= 1
             return attack(from: side, power: 13, multiplier: me.element.multiplier(against: self[side.other].monster.element),
@@ -128,12 +133,16 @@ public struct Battle: Sendable {
         let target = side.other
         let blocked = self[target].blocking
         let luck = Double.random(in: 0.7...1.3, using: &rng)
-        let raw = power * self[side].monster.attack / self[target].monster.strength * multiplier * luck * (blocked ? 0.5 : 1)
+        let raw = power * self[side].monster.attack / self[target].monster.strength * multiplier * luck * (blocked ? Self.blockedDamage : 1)
+            * (self[side].charged ? Self.chargedDamage : 1)
             * (side == .wild && !isBoss ? Self.wildDamage : 1)
+        let charged = self[side].charged
+        self[side].charged = false
         let damage = min(self[target].hp, max(1, Int(raw.rounded())))
         self[target].hp -= damage
 
         var text = "\(title(side)) \(name)."
+        if charged { text += " Charged!" }
         if multiplier > 1 { text += " It's a strong hit!" }
         if multiplier < 1 { text += " It's a weak hit." }
         if blocked { text += " Blocked!" }
@@ -150,7 +159,7 @@ public struct Battle: Sendable {
     /// The wild monster isn't clever: it mostly attacks, and blocks now and then.
     private mutating func wildMove() -> Move {
         let roll = Double.random(in: 0..<1, using: &rng)
-        if wild.energy > 0 && roll < 0.6 { return .power }
+        if wild.energy > 0 && roll < 0.4 { return .power }
         return roll < 0.9 ? .strike : .block
     }
 }

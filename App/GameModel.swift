@@ -286,6 +286,7 @@ final class GameModel: ObservableObject {
         guard let place else { return goHome() }
         let bossWasReady = save.bossIsReady(in: place)
         let firstTime = !save.hasBeatenBoss(place)
+        let levelBefore = save.monster?.level ?? 0
         let opened = save.record(outcome, in: place, boss: boss)
         store()
         screen = .result
@@ -293,7 +294,11 @@ final class GameModel: ObservableObject {
         guard outcome == .won else {
             sounds.play(.lose)
             await pause(1.5)
-            await moment(nil, "\(m.name) lost this one. After a rest, you can try again.")
+            if m.level > levelBefore {
+                await moment("level_up", "\(m.name) lost, but learned from it! Now level \(m.level), with \(m.skillPoints) skill \(m.skillPoints == 1 ? "point" : "points").")
+            } else {
+                await moment(nil, "\(m.name) lost this one. Lose again and you'll learn something from it.")
+            }
             return
         }
         sounds.play(.win)

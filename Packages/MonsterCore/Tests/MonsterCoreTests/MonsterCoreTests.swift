@@ -55,7 +55,7 @@ final class MonsterCoreTests: XCTestCase {
         XCTAssertEqual(b.myEnergy, 1)
     }
 
-    func testBlockingHalvesDamage() {
+    func testBlockingStopsMostDamage() {
         func damageTaken(_ move: Move) -> Int {
             (0..<500).reduce(0) { sum, seed in
                 var b = Battle(mine: Monster(element: .fire), wild: Monster(element: .fire), rng: SeededRandom(UInt64(seed)))
@@ -64,7 +64,7 @@ final class MonsterCoreTests: XCTestCase {
             }
         }
         let ratio = Double(damageTaken(.block)) / Double(damageTaken(.strike))
-        XCTAssertEqual(ratio, 0.5, accuracy: 0.1)
+        XCTAssertEqual(ratio, Battle.blockedDamage, accuracy: 0.1)
     }
 
     func testNothingHappensAfterTheEnd() {
@@ -173,7 +173,7 @@ final class MonsterCoreTests: XCTestCase {
             }
             print("Starting with \(e): \(total / 200) fights to beat every boss, \(longest) at most, \(Double(bossTries) / 600) tries per boss")
             XCTAssertLessThan(longest, 100)
-            XCTAssertGreaterThan(total / 200, 14)
+            XCTAssertGreaterThan(total / 200, 12)   // 12 would be winning every single fight
         }
     }
 
@@ -266,5 +266,43 @@ final class MonsterCoreTests: XCTestCase {
         _ = s.hatch()
         s.choose(s.monsters.count - 1)
         return s
+    }
+
+    /// Real people don't play like the robot. Every way of playing has to have a decent chance against the same monster.
+    func testEveryWayOfPlayingIsFair() {
+        var dice = SeededRandom(8)
+        let styles: [(String, (Battle) -> Move)] = [
+            ("power first", Robot.move),
+            ("strike only", { _ in .strike }),
+            ("block, then attack", { $0.mine.charged ? ($0.myEnergy > 0 ? .power : .strike) : .block }),
+            ("strike or block", { _ in Bool.random(using: &dice) ? .strike : .block }),
+            ("anything", { b in
+                let m = Move.allCases.randomElement(using: &dice)!
+                return m == .power && b.myEnergy == 0 ? .strike : m
+            }),
+        ]
+        for (name, style) in styles { for (what, wild, boss) in [("same", Element.plant, false), ("bad type", .fire, false), ("boss", .plant, true)] {
+            var won = 0
+            for seed in 0..<1000 {
+                var b = Battle(mine: Monster(element: .plant, level: 5), wild: Monster(element: wild, level: 5), isBoss: boss, rng: SeededRandom(UInt64(seed)))
+                while b.outcome == nil { _ = b.take(style(b)) }
+                if b.outcome == .won { won += 1 }
+            }
+            print("STYLE \(name), \(what): \(won / 10)% won")
+            if what == "same" { XCTAssertGreaterThan(won, 450, name); XCTAssertLessThan(won, 960, name) }
+        } }
+    }
+
+    func testLosingTwiceTeachesALevel() {
+        var rng = SeededRandom(1)
+        var save = newGame(.water, using: &rng)
+        save.record(.lost, in: .woods, boss: true)
+        XCTAssertEqual(save.monster?.level, 1)
+        save.record(.lost, in: .woods, boss: true)
+        XCTAssertEqual(save.monster?.level, 2)
+        save.record(.lost, in: .woods, boss: false)
+        save.record(.won, in: .woods, boss: false)
+        save.record(.lost, in: .woods, boss: false)
+        XCTAssertEqual(save.monster?.level, 3)
     }
 }

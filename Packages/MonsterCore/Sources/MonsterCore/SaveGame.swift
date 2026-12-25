@@ -9,6 +9,9 @@ public struct SaveGame: Codable, Equatable, Sendable {
     public private(set) var egg: Egg?
     public private(set) var wins = 0
     public private(set) var losses = 0
+    /// Losses in a row, up to the next level they teach.
+    private var lossStreak = 0
+    public static let lossesForLevel = 2
     private var placeWins: [String: Int] = [:]
     private var bossesBeaten: [String] = []
 
@@ -16,7 +19,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
 
     // MARK: Loading, also from build 1, which had a single monster
 
-    private enum Keys: String, CodingKey { case monsters, active, egg, wins, losses, placeWins, bossesBeaten, monster }
+    private enum Keys: String, CodingKey { case monsters, active, egg, wins, losses, placeWins, bossesBeaten, lossStreak, monster }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -27,6 +30,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
         egg = try c.decodeIfPresent(Egg.self, forKey: .egg)
         wins = try c.decodeIfPresent(Int.self, forKey: .wins) ?? 0
         losses = try c.decodeIfPresent(Int.self, forKey: .losses) ?? 0
+        lossStreak = try c.decodeIfPresent(Int.self, forKey: .lossStreak) ?? 0
         placeWins = try c.decodeIfPresent([String: Int].self, forKey: .placeWins) ?? [:]
         bossesBeaten = try c.decodeIfPresent([String].self, forKey: .bossesBeaten) ?? []
     }
@@ -38,6 +42,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
         try c.encodeIfPresent(egg, forKey: .egg)
         try c.encode(wins, forKey: .wins)
         try c.encode(losses, forKey: .losses)
+        try c.encode(lossStreak, forKey: .lossStreak)
         try c.encode(placeWins, forKey: .placeWins)
         try c.encode(bossesBeaten, forKey: .bossesBeaten)
     }
@@ -119,9 +124,16 @@ public struct SaveGame: Codable, Equatable, Sendable {
     public mutating func record(_ outcome: Battle.Outcome, in place: Place, boss: Bool) -> Place? {
         guard outcome == .won else {
             losses += 1
+            lossStreak += 1
+            // Losing teaches too, so nobody gets stuck.
+            if lossStreak >= Self.lossesForLevel {
+                lossStreak = 0
+                if monsters.indices.contains(active) { monsters[active].levelUp() }
+            }
             return nil
         }
         wins += 1
+        lossStreak = 0
         placeWins[place.rawValue, default: 0] += 1
         if monsters.indices.contains(active) { monsters[active].levelUp() }
         guard boss, !hasBeatenBoss(place) else { return nil }

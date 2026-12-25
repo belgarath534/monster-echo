@@ -4,7 +4,7 @@ The version numbers are a plan and can change.
 
 ## 0.2: places (on TestFlight)
 
-Three places, eggs, a monster collection and bosses. 0.2.1 adds skill points and fairer fights.
+Three places, eggs, a monster collection and bosses. 0.2.1 adds skill points, 0.2.2 makes every way of playing fair.
 
 ## 0.3: shop and blacksmith
 

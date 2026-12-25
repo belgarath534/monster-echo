@@ -152,6 +152,7 @@ final class MonsterCoreTests: XCTestCase {
                         }
                         var b = Battle(mine: save.monster!, wild: foe, isBoss: boss, rng: SeededRandom(rng.next()))
                         while b.outcome == nil { _ = b.take(Robot.move(in: b)) }
+                        while save.upgrade(save.monster!.attackUps <= save.monster!.healthUps ? .attack : .health) {}
                         let opened = save.record(b.outcome!, in: place, boss: boss)
                         if boss { bossTries += 1 }
                         if boss && b.outcome == .won { XCTAssertEqual(opened?.previous, opened == nil ? nil : place) }
@@ -212,5 +213,58 @@ final class MonsterCoreTests: XCTestCase {
         XCTAssertTrue(save.isOpen(.woods))
         let empty = try JSONDecoder().decode(SaveGame.self, from: Data(#"{"wins":0,"losses":0}"#.utf8))
         XCTAssertNil(empty.monster)
+    }
+
+    func testEggsAreAKindYouHaveFewestOf() {
+        var rng = SeededRandom(11)
+        var save = newGame(.water, using: &rng)
+        save.record(.won, in: .woods, boss: false)
+        var found = 0
+        while found < 30 {
+            guard case .egg(let egg) = save.explore(Place.allCases[found % 3], using: &rng) else { continue }
+            save.keep(egg)
+            _ = save.hatch()
+            found += 1
+            let counts = Element.allCases.map { e in save.monsters.filter { $0.element == e }.count }
+            XCTAssertLessThanOrEqual(counts.max()! - counts.min()!, 1)
+        }
+    }
+
+    func testSkillPoints() throws {
+        var m = Monster(element: .plant, level: 3)
+        let before = m.maxHP
+        XCTAssertEqual(m.skillPoints, 2)
+        XCTAssertTrue(m.upgrade(.health))
+        XCTAssertTrue(m.upgrade(.attack))
+        XCTAssertFalse(m.upgrade(.attack))
+        XCTAssertEqual(m.maxHP, before + Monster.healthPerUp)
+        XCTAssertGreaterThan(m.attack, m.strength)
+        XCTAssertEqual(try JSONDecoder().decode(Monster.self, from: JSONEncoder().encode(m)), m)
+    }
+
+    /// How often an ordinary fight in each place is won, with the opponents you really meet.
+    func testOrdinaryFightsFavorYou() {
+        for e in Element.allCases {
+            var rng = SeededRandom(21)
+            var save = newGame(e, using: &rng)
+            var won = 0
+            for _ in 0..<2000 {
+                var b = Battle(mine: save.monster!, wild: save.wild(in: .woods, using: &rng), rng: SeededRandom(rng.next()))
+                while b.outcome == nil { _ = b.take(Robot.move(in: b)) }
+                if b.outcome == .won { won += 1 }
+                if save.wins == 0 { save.record(.won, in: .lake, boss: false); save = levelOne(save) }
+            }
+            print("In the woods with \(e): \(won / 20)% won")
+            XCTAssertGreaterThan(won, 1200)
+        }
+    }
+
+    /// The same save with a fresh level 1 monster.
+    private func levelOne(_ save: SaveGame) -> SaveGame {
+        var s = save
+        s.keep(Egg(element: save.monster!.element, level: 1))
+        _ = s.hatch()
+        s.choose(s.monsters.count - 1)
+        return s
     }
 }

@@ -54,6 +54,11 @@ public struct SaveGame: Codable, Equatable, Sendable {
         if monsters.isEmpty && egg == nil { egg = Egg(element: Element.allCases.randomElement(using: &rng)!, level: 1) }
     }
 
+    @discardableResult
+    public mutating func upgrade(_ skill: Monster.Skill) -> Bool {
+        monsters.indices.contains(active) && monsters[active].upgrade(skill)
+    }
+
     public mutating func keep(_ found: Egg) { egg = found }
 
     /// Hatches the egg you have. The new monster is last in the list. It only fights right away if it's your first.
@@ -81,9 +86,17 @@ public struct SaveGame: Codable, Equatable, Sendable {
         if roll < 0.2 { return .quiet(place.quietMoments.randomElement(using: &rng)!) }
         // No eggs until you've won a fight.
         if roll < 0.35 && wins > 0 {
-            return .egg(Egg(element: localElement(place, using: &rng), level: place.levels.lowerBound))
+            return .egg(Egg(element: eggElement(place, using: &rng), level: place.levels.lowerBound))
         }
         return .wild(wild(in: place, using: &rng))
+    }
+
+    /// A kind you have the fewest of, so you don't keep hatching the same one.
+    private func eggElement<R: RandomNumberGenerator>(_ place: Place, using rng: inout R) -> Element {
+        func owned(_ e: Element) -> Int { monsters.filter { $0.element == e }.count }
+        let fewest = Element.allCases.map(owned).min()!
+        let choices = Element.allCases.filter { owned($0) == fewest }
+        return choices.contains(place.element) ? place.element : choices.randomElement(using: &rng)!
     }
 
     private func localElement<R: RandomNumberGenerator>(_ place: Place, using rng: inout R) -> Element {
@@ -94,6 +107,8 @@ public struct SaveGame: Codable, Equatable, Sendable {
     func wild<R: RandomNumberGenerator>(in place: Place, using rng: inout R) -> Monster {
         let mine = monster ?? Monster(element: place.element)
         var element = localElement(place, using: &rng)
+        // The type that beats yours shows up less, wherever you are.
+        if element.beats == mine.element { element = localElement(place, using: &rng) }
         if wins == 0 && element.beats == mine.element { element = mine.element }
         let level = min(max(mine.level, place.levels.lowerBound), place.levels.upperBound)
         return Monster(element: element, level: level)

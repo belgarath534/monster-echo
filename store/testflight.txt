@@ -1,3 +1,3 @@
-0.2: places to explore! Start in Whispering Woods. Explore to run into wild monsters or find eggs, and collect more monsters. Win 3 fights in a place to meet its boss, and beat the boss to open the next place: Moonlit Lake, then Ember Caves. Your monster from the first version is still here.
+0.2.1: fairer fights. Eggs now give you a kind of monster you have the fewest of, so no more hatching the same one over and over. Every level gives you a skill point: spend it on attack or health from Upgrade Skills. Levels you already have count too! Both monsters' health is said at the start of every turn. The type that beats yours shows up less and hits less hard.
 
-Tell me: is anything not read by VoiceOver, or cut off? Do the three places sound different enough? Are the bosses too hard or too easy?
+Tell me: do fights feel fair now, or too easy? Is the health line helpful, or too much talking?

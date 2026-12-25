@@ -1,10 +1,10 @@
 # The road to Monster Echo 1.0
 
-Nothing here is started until 0.2 is on TestFlight. The version numbers are a plan and can change.
+The version numbers are a plan and can change.
 
-## 0.2: places (built, on its way to TestFlight)
+## 0.2: places (on TestFlight)
 
-Three places, eggs, a monster collection and bosses.
+Three places, eggs, a monster collection and bosses. 0.2.1 adds skill points and fairer fights.
 
 ## 0.3: shop and blacksmith
 
@@ -40,6 +40,7 @@ Everything here goes out as one big version. Each part is tested on TestFlight a
 ## 0.6: breeding
 
 - The baby's cry mixes both parents' cries.
+- Male and female monsters. Extra monsters of the same kind become useful here.
 
 ## Online (version not picked yet)
 

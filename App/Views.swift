@@ -13,6 +13,7 @@ struct RootView: View {
                 case .naming: NamingView()
                 case .home: HomeView()
                 case .monsters: MonstersView()
+                case .skills: SkillsView()
                 case .place: PlaceView()
                 case .battle: BattleView()
                 case .result: ResultView()
@@ -100,6 +101,8 @@ struct HomeView: View {
                         .multilineTextAlignment(.center)
                 }
             }
+            BigButton(title: "Upgrade Skills, \(m.skillPoints) \(m.skillPoints == 1 ? "point" : "points")",
+                      hint: "Make \(m.name) stronger.") { game.showSkills() }
             BigButton(title: "Your Monsters, \(game.save.monsters.count)", hint: "Pick who fights.") { game.showMonsters() }
             BigButton(title: "Hear \(m.name)") { game.hearCry() }
         }
@@ -114,10 +117,27 @@ struct MonstersView: View {
             let fighting = i == game.save.active
             BigButton(title: "\(m.name), level \(m.level) \(m.element.rawValue)\(fighting ? " ✓" : "")",
                       hint: fighting ? "" : "Makes \(m.name) your fighter.") { game.pick(i) }
-                .accessibilityLabel("\(m.name), level \(m.level) \(m.element.rawValue) monster")
+                .accessibilityLabel("\(m.name), level \(m.level) \(m.element.rawValue) monster, \(m.maxHP) health")
                 .accessibilityAddTraits(fighting ? .isSelected : [])
         }
         Button("Home") { game.goHome() }.font(.title3).padding()
+    }
+}
+
+struct SkillsView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        if let m = game.save.monster {
+            Heading(text: "\(m.name)'s Skills")
+            Text("\(m.skillPoints) skill \(m.skillPoints == 1 ? "point" : "points"). You get one every level.").font(.title3)
+            BigButton(title: "Attack, upgraded \(m.attackUps) \(m.attackUps == 1 ? "time" : "times")",
+                      hint: "Uses 1 point. Every attack does \(Monster.attackPercentPerUp) percent more damage.") { game.upgrade(.attack) }
+                .disabled(m.skillPoints == 0)
+            BigButton(title: "Health, \(m.maxHP)",
+                      hint: "Uses 1 point. \(Monster.healthPerUp) more health.") { game.upgrade(.health) }
+                .disabled(m.skillPoints == 0)
+            Button("Home") { game.goHome() }.font(.title3).padding()
+        }
     }
 }
 

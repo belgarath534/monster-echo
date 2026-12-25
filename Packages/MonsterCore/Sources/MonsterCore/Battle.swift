@@ -39,6 +39,8 @@ public struct Battle: Sendable {
 
     public static let startEnergy = 2
     public static let maxEnergy = 3
+    /// Ordinary wild monsters hit a touch softer than yours. Bosses don't.
+    static let wildDamage = 0.97
 
     private(set) var mine: Fighter
     private(set) var wild: Fighter
@@ -66,6 +68,9 @@ public struct Battle: Sendable {
         "\(mine.monster.name): \(mine.hp) of \(mine.monster.maxHP) health, \(mine.energy) energy. "
             + "\(wildTitle): \(wild.hp) of \(wild.monster.maxHP) health."
     }
+
+    /// Said whenever it's your turn, so you always know how both are doing.
+    public var turnCall: String { "Your turn. \(mine.monster.name) \(mine.hp), \(isBoss ? "boss" : "wild") \(wild.hp)." }
 
     public func opening() -> [Beat] {
         let kind = "\(wild.monster.element.rawValue) monster, level \(wild.monster.level)."
@@ -123,7 +128,8 @@ public struct Battle: Sendable {
         let target = side.other
         let blocked = self[target].blocking
         let luck = Double.random(in: 0.7...1.3, using: &rng)
-        let raw = power * self[side].monster.strength / self[target].monster.strength * multiplier * luck * (blocked ? 0.5 : 1)
+        let raw = power * self[side].monster.attack / self[target].monster.strength * multiplier * luck * (blocked ? 0.5 : 1)
+            * (side == .wild && !isBoss ? Self.wildDamage : 1)
         let damage = min(self[target].hp, max(1, Int(raw.rounded())))
         self[target].hp -= damage
 

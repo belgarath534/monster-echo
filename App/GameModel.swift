@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 final class GameModel: ObservableObject {
-    enum Screen { case title, egg, naming, home, monsters, place, battle, result }
+    enum Screen { case title, egg, naming, home, monsters, skills, place, battle, result }
 
     /// A young monster's cry is the grown one's, higher and faster.
     static let youngRate: Float = 1.45
@@ -156,12 +156,25 @@ final class GameModel: ObservableObject {
         screen = .monsters
     }
 
+    func showSkills() {
+        settle()
+        screen = .skills
+    }
+
     func pick(_ index: Int) {
         save.choose(index)
         store()
         guard let m = save.monster else { return }
         tell { [self] in
             await moment("cry_\(m.element.rawValue)", rate: Self.youngRate, longest: 2, "\(m.name) is ready to fight!")
+        }
+    }
+
+    func upgrade(_ skill: Monster.Skill) {
+        guard save.upgrade(skill), let m = save.monster else { return }
+        store()
+        tell { [self] in
+            await moment("level_up", longest: 0.8, skill == .attack ? "\(m.name) hits harder now!" : "\(m.name) now has \(m.maxHP) health!")
         }
     }
 
@@ -227,7 +240,7 @@ final class GameModel: ObservableObject {
         tell { [self] in
             await pause(0.8)   // VoiceOver reads the new screen first
             await play(b.opening(), boss: boss)
-            await moment(nil, "Your turn!")
+            await moment(nil, b.turnCall)
         }
     }
 
@@ -241,7 +254,7 @@ final class GameModel: ObservableObject {
             if let outcome = b.outcome {
                 await end(outcome, boss: b.isBoss)
             } else if beats.count > 1 {
-                await moment(nil, "Your turn!")
+                await moment(nil, b.turnCall)
             }
         }
     }
@@ -286,7 +299,7 @@ final class GameModel: ObservableObject {
         sounds.play(.win)
         if boss { sounds.play("crowd") }
         await pause(1.5)
-        var text = "You won! \(m.name) is now level \(m.level)."
+        var text = "You won! \(m.name) is now level \(m.level) and has \(m.skillPoints) skill \(m.skillPoints == 1 ? "point" : "points")."
         if let opened {
             text += " You beat \(place.boss.name)! \(opened.name) is now open."
         } else if boss && firstTime {

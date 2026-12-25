@@ -6,9 +6,20 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
 - Breed two monsters: the baby's cry mixes both parents' cries.
 - Battle other monsters in the arena.
 
-## Status
+## Status: first battle
 
-Choosing sound effects. Music is next, then the game itself.
+Hatch an egg, name your monster (fire, water or plant), and fight wild monsters one at a time. Win to level up.
+Not yet: breeding, evolving, more monsters, bosses.
+
+## Layout
+
+- `Packages/MonsterCore`: the rules (monsters, battles, saving). Plain Swift with no sound or screens, so it's tested on
+  Linux too: `cd Packages/MonsterCore && swift test`. A robot plays thousands of battles to check they're fair.
+- `App`: the iPhone app. Your monster is heard on the left, the wild one on the right. Speaks through VoiceOver, or with
+  the iPhone voice when VoiceOver is off.
+- `project.yml`: the Xcode project, made with XcodeGen.
+- `tools/make_app_sounds.sh`: turns the picked sounds into the app's files. `tools/make_demo.py`: records a battle.
+- `.github/workflows/build.yml`: runs the tests and an unsigned iPhone build on every push.
 
 ## Sounds
 

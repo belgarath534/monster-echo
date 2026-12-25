@@ -1,0 +1,42 @@
+name: Monster Echo
+
+# Every push: the battle tests on Linux and an unsigned iPhone build.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-tests:
+    name: Battle tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run MonsterCore tests
+        working-directory: Packages/MonsterCore
+        run: swift test
+
+  ios-build:
+    name: iPhone build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned app for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MonsterEcho.xcodeproj \
+            -scheme MonsterEcho \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build

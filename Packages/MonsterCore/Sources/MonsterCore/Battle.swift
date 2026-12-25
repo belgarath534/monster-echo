@@ -1,0 +1,171 @@
+import Foundation
+
+public enum Move: String, CaseIterable, Codable, Sendable {
+    case strike, power, block
+}
+
+public enum Side: String, Codable, Sendable {
+    case mine, wild
+    var other: Side { self == .mine ? .wild : .mine }
+}
+
+/// Every sound the battle can ask for. The app decides which file it is.
+public enum Sound: Equatable, Sendable {
+    case cry(Element)
+    case attack(Element)
+    case hit, faint, crowd
+}
+
+/// One moment of a battle: a sound, then what's said, and how both monsters are doing after it.
+public struct Beat: Equatable, Sendable {
+    public let sound: Sound?
+    /// Where the sound comes from: your monster is on the left, the wild one on the right. nil is the middle.
+    public let side: Side?
+    public let text: String
+    public let mineHP: Int
+    public let wildHP: Int
+}
+
+public struct Battle: Sendable {
+    public enum Outcome: String, Codable, Sendable { case won, lost }
+
+    struct Fighter: Sendable {
+        let monster: Monster
+        var hp: Int
+        var energy = Battle.startEnergy
+        var blocking = false
+        init(_ m: Monster) { monster = m; hp = m.maxHP }
+    }
+
+    public static let startEnergy = 2
+    public static let maxEnergy = 3
+
+    private(set) var mine: Fighter
+    private(set) var wild: Fighter
+    private var rng: AnyRandom
+    public private(set) var outcome: Outcome?
+
+    public init(mine: Monster, wild: Monster, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
+        self.mine = Fighter(mine)
+        self.wild = Fighter(wild)
+        self.rng = AnyRandom(rng)
+    }
+
+    public var myMonster: Monster { mine.monster }
+    public var wildMonster: Monster { wild.monster }
+    public var myHP: Int { mine.hp }
+    public var wildHP: Int { wild.hp }
+    public var myEnergy: Int { mine.energy }
+    var wildName: String { "the wild \(wild.monster.name)" }
+
+    public var status: String {
+        "\(mine.monster.name): \(mine.hp) of \(mine.monster.maxHP) health, \(mine.energy) energy. "
+            + "Wild \(wild.monster.name): \(wild.hp) of \(wild.monster.maxHP) health."
+    }
+
+    public func opening() -> [Beat] {
+        [
+            beat(.crowd, nil, "Welcome to the arena!"),
+            beat(.cry(wild.monster.element), .wild,
+                 "A wild \(wild.monster.name)! It's a \(wild.monster.element.rawValue) monster, level \(wild.monster.level)."),
+            beat(.cry(mine.monster.element), .mine, "Go, \(mine.monster.name)!"),
+        ]
+    }
+
+    /// Plays your move and then the wild monster's. Choosing the power move with no energy costs nothing.
+    public mutating func take(_ move: Move) -> [Beat] {
+        guard outcome == nil else { return [] }
+        if move == .power && mine.energy == 0 {
+            return [beat(nil, nil, "No energy left. Strike, or block to get some back.")]
+        }
+        var beats = act(move, by: .mine)
+        if outcome == nil { beats += act(wildMove(), by: .wild) }
+        return beats
+    }
+
+    // MARK: Rules
+
+    private subscript(side: Side) -> Fighter {
+        get { side == .mine ? mine : wild }
+        set { if side == .mine { mine = newValue } else { wild = newValue } }
+    }
+
+    private func title(_ side: Side) -> String {
+        side == .mine ? mine.monster.name : "The wild \(wild.monster.name)"
+    }
+
+    private func beat(_ sound: Sound?, _ side: Side?, _ text: String) -> Beat {
+        Beat(sound: sound, side: side, text: text, mineHP: mine.hp, wildHP: wild.hp)
+    }
+
+    private mutating func act(_ move: Move, by side: Side) -> [Beat] {
+        let me = self[side].monster
+        self[side].blocking = false      // a block lasts until your next turn
+        switch move {
+        case .block:
+            self[side].blocking = true
+            self[side].energy = min(Self.maxEnergy, self[side].energy + 1)
+            return [beat(nil, side, "\(title(side)) blocks and gets energy back.")]
+        case .strike:
+            return attack(from: side, power: 8, multiplier: 1, sound: .hit, name: "strikes")
+        case .power:
+            self[side].energy -= 1
+            return attack(from: side, power: 13, multiplier: me.element.multiplier(against: self[side.other].monster.element),
+                          sound: .attack(me.element), name: "uses \(me.element.powerMoveName)")
+        }
+    }
+
+    private mutating func attack(from side: Side, power: Double, multiplier: Double, sound: Sound, name: String) -> [Beat] {
+        let target = side.other
+        let blocked = self[target].blocking
+        let luck = Double.random(in: 0.7...1.3, using: &rng)
+        let raw = power * self[side].monster.strength / self[target].monster.strength * multiplier * luck * (blocked ? 0.5 : 1)
+        let damage = min(self[target].hp, max(1, Int(raw.rounded())))
+        self[target].hp -= damage
+
+        var text = "\(title(side)) \(name)."
+        if multiplier > 1 { text += " It's a strong hit!" }
+        if multiplier < 1 { text += " It's a weak hit." }
+        if blocked { text += " Blocked!" }
+        text += " \(damage) damage."
+        // Where the blow lands: on the target's side.
+        var beats = [beat(sound, target, text)]
+        if self[target].hp == 0 {
+            outcome = side == .mine ? .won : .lost
+            beats.append(beat(.faint, target, "\(title(target)) faints."))
+        }
+        return beats
+    }
+
+    /// The wild monster isn't clever: it mostly attacks, and blocks now and then.
+    private mutating func wildMove() -> Move {
+        let roll = Double.random(in: 0..<1, using: &rng)
+        if wild.energy > 0 && roll < 0.6 { return .power }
+        return roll < 0.9 ? .strike : .block
+    }
+}
+
+/// Holds any random number generator, so tests can use a fixed one.
+struct AnyRandom: RandomNumberGenerator, Sendable {
+    private var base: any RandomNumberGenerator & Sendable
+    init(_ base: any RandomNumberGenerator & Sendable) { self.base = base }
+    mutating func next() -> UInt64 { base.next() }
+}
+
+/// The same numbers every time for the same seed (SplitMix64).
+public struct SeededRandom: RandomNumberGenerator, Sendable {
+    private var state: UInt64
+    public init(_ seed: UInt64) { state = seed }
+    public mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// A simple player for tests and the demo: power moves while there's energy (even a weak one beats a strike), then strikes.
+public enum Robot {
+    public static func move(in b: Battle) -> Move { b.myEnergy > 0 ? .power : .strike }
+}

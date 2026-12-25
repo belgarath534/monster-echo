@@ -1,0 +1,43 @@
+# Monster Echo. The .xcodeproj is generated from this by XcodeGen (on GitHub's Mac runners).
+name: MonsterEcho
+options:
+  bundleIdPrefix: com.leoproductions
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  MonsterCore:
+    path: Packages/MonsterCore
+targets:
+  MonsterEcho:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: MonsterCore
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Monster Echo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationLandscapeLeft
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.leoproductions.monsterecho
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+    scheme: {}

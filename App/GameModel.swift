@@ -3,10 +3,12 @@ import SwiftUI
 
 @MainActor
 final class GameModel: ObservableObject {
-    enum Screen { case title, egg, naming, home, battle, result }
+    enum Screen { case title, egg, naming, home, monsters, place, battle, result }
 
     /// A young monster's cry is the grown one's, higher and faster.
     static let youngRate: Float = 1.45
+    /// A boss is an evolved monster: lower and slower.
+    static let elderRate: Float = 0.72
 
     @Published private(set) var screen = Screen.title
     @Published private(set) var save: SaveGame
@@ -17,6 +19,11 @@ final class GameModel: ObservableObject {
     @Published private(set) var line = ""
     @Published private(set) var busy = false
     @Published private(set) var cracks = 0
+    /// Where you're exploring, or nil at home.
+    @Published private(set) var place: Place?
+    private var rng = SystemRandomNumberGenerator()
+    /// Walking, until you know what you found. Talking can be interrupted, this can't.
+    private var walking = false
 
     let sounds = SoundBoard()
     private let speaker = Speaker()
@@ -41,6 +48,7 @@ final class GameModel: ObservableObject {
         speaker.stop()
         sounds.stopEffects()
         busy = true
+        walking = false
         story = Task {
             await steps()
             if !Task.isCancelled {
@@ -69,17 +77,19 @@ final class GameModel: ObservableObject {
     // MARK: Egg
 
     func start() {
-        if save.monster == nil {
-            cracks = 0
-            line = "An egg! Something inside is moving. Tap the egg to help it hatch."
-            screen = .egg
-        } else {
-            goHome()
-        }
+        save.giveFirstEgg(using: &rng)
+        store()
+        if save.egg != nil { showEgg() } else { goHome() }
+    }
+
+    private func showEgg() {
+        cracks = 0
+        line = "An egg! Something inside is moving. Tap the egg to help it hatch."
+        screen = .egg
     }
 
     func tapEgg() {
-        guard screen == .egg, !busy, save.monster == nil else { return }
+        guard screen == .egg, !busy, save.egg != nil else { return }
         cracks += 1
         if cracks < 3 {
             tell { [self] in
@@ -87,39 +97,72 @@ final class GameModel: ObservableObject {
             }
             return
         }
-        let element = Element.allCases.randomElement()!
-        save.monster = Monster(element: element)
+        guard let new = save.hatch() else { return }
         store()
         tell { [self] in
             await moment("egg_hatch", longest: 3, "It's hatching!")
-            await moment("cry_\(element.rawValue)", rate: Self.youngRate, longest: 3,
-                         "You got a \(element.speciesName)! It's a \(element.rawValue) monster.")
+            await moment("cry_\(new.element.rawValue)", rate: Self.youngRate, longest: 3,
+                         "You got a \(new.element.speciesName)! It's a \(new.element.rawValue) monster, level \(new.level).")
             if !Task.isCancelled { screen = .naming }
         }
     }
 
     func name(_ name: String) {
-        save.monster?.rename(name)
+        save.renameNewest(name)
         store()
-        goHome()
-        guard let m = save.monster else { return }
+        guard let new = save.monsters.last else { return }
+        let first = save.monsters.count == 1
+        goBack()
         tell { [self] in
             await pause(0.8)
-            await moment("cry_\(m.element.rawValue)", rate: Self.youngRate, longest: 3, "\(m.name) likes that name!")
+            await moment("cry_\(new.element.rawValue)", rate: Self.youngRate, longest: 3,
+                         first ? "\(new.name) likes that name!" : "\(new.name) joined you! To fight with \(new.name), go home and open Your Monsters.")
         }
     }
 
-    // MARK: Home
+    // MARK: Home and your monsters
 
-    func goHome() {
+    /// Stops whatever was being said or played.
+    private func settle() {
         story?.cancel()
         speaker.stop()
         sounds.stopEffects()
         busy = false
+        walking = false
         sounds.quietMusic = false
         battle = nil
+    }
+
+    func goHome() {
+        settle()
+        place = nil
         screen = .home
+        sounds.ambience(nil)
         sounds.play(.explore)
+    }
+
+    /// Back to the place you were exploring, or home.
+    func goBack() {
+        guard let place else { return goHome() }
+        settle()
+        line = ""
+        screen = .place
+        sounds.play(.explore)
+        sounds.ambience(place)
+    }
+
+    func showMonsters() {
+        settle()
+        screen = .monsters
+    }
+
+    func pick(_ index: Int) {
+        save.choose(index)
+        store()
+        guard let m = save.monster else { return }
+        tell { [self] in
+            await moment("cry_\(m.element.rawValue)", rate: Self.youngRate, longest: 2, "\(m.name) is ready to fight!")
+        }
     }
 
     func hearCry() {
@@ -127,21 +170,63 @@ final class GameModel: ObservableObject {
         sounds.play("cry_\(m.element.rawValue)", rate: Self.youngRate)
     }
 
+    // MARK: Places
+
+    func go(to new: Place) {
+        guard save.isOpen(new) else { return }
+        place = new
+        goBack()
+        tell { [self] in
+            await pause(1.2)
+            await moment(nil, new.arrival)
+        }
+    }
+
+    func explore() {
+        guard screen == .place, !walking, let place else { return }
+        let find = save.explore(place, using: &rng)
+        if case .egg(let egg) = find {
+            save.keep(egg)
+            store()
+        }
+        tell { [self] in
+            sounds.quietMusic = true
+            await pause(min(sounds.play("footsteps"), 2.5))
+            switch find {
+            case .quiet(let text):
+                if !Task.isCancelled { walking = false }
+                await moment(nil, text)
+            case .egg:
+                await moment("egg", "You found an egg!")
+                if !Task.isCancelled { showEgg() }
+            case .wild(let wild):
+                await moment(nil, "Something's coming!")
+                if !Task.isCancelled { fight(wild, boss: false) }
+            }
+        }
+        walking = true
+    }
+
+    func challengeBoss() {
+        guard screen == .place, !walking, let place, save.bossIsReady(in: place) else { return }
+        fight(place.boss, boss: true)
+    }
+
     // MARK: Battle
 
-    func fight() {
-        var rng = SystemRandomNumberGenerator()
-        guard let mine = save.monster, let wild = save.nextWild(using: &rng) else { return }
-        let b = Battle(mine: mine, wild: wild)
+    private func fight(_ wild: Monster, boss: Bool) {
+        guard let mine = save.monster else { return }
+        let b = Battle(mine: mine, wild: wild, isBoss: boss)
         battle = b
         myHP = b.myHP
         wildHP = b.wildHP
         line = ""
         screen = .battle
-        sounds.play(.arena)
+        sounds.ambience(nil)
+        sounds.play(boss ? .boss : .arena)
         tell { [self] in
             await pause(0.8)   // VoiceOver reads the new screen first
-            await play(b.opening())
+            await play(b.opening(), boss: boss)
             await moment(nil, "Your turn!")
         }
     }
@@ -151,10 +236,10 @@ final class GameModel: ObservableObject {
         let beats = b.take(move)
         battle = b
         tell { [self] in
-            await play(beats)
+            await play(beats, boss: b.isBoss)
             guard !Task.isCancelled else { return }
             if let outcome = b.outcome {
-                await end(outcome)
+                await end(outcome, boss: b.isBoss)
             } else if beats.count > 1 {
                 await moment(nil, "Your turn!")
             }
@@ -166,7 +251,7 @@ final class GameModel: ObservableObject {
         tell { [self] in await moment(nil, battle.status) }
     }
 
-    private func play(_ beats: [Beat]) async {
+    private func play(_ beats: [Beat], boss: Bool) async {
         for beat in beats {
             guard !Task.isCancelled else { return }
             myHP = beat.mineHP
@@ -174,30 +259,41 @@ final class GameModel: ObservableObject {
             let pan: Float = beat.side == .mine ? -0.8 : beat.side == .wild ? 0.8 : 0
             switch beat.sound {
             case .cry(let e):
-                await moment("cry_\(e.rawValue)", pan: pan, rate: beat.side == .mine ? Self.youngRate : 1, longest: 3, beat.text)
+                let rate = beat.side == .mine ? Self.youngRate : boss ? Self.elderRate : 1
+                await moment("cry_\(e.rawValue)", pan: pan, rate: rate, longest: boss ? 5 : 3, beat.text)
             case .attack(let e): await moment("attack_\(e.rawValue)", pan: pan, beat.text)
             case .hit: await moment("hit", pan: pan, beat.text)
             case .faint: await moment("faint", pan: pan, longest: 3, beat.text)
-            case .crowd: await moment("crowd", beat.text)
             case nil: await moment(nil, beat.text)
             }
         }
     }
 
-    private func end(_ outcome: Battle.Outcome) async {
-        save.record(outcome)
+    private func end(_ outcome: Battle.Outcome, boss: Bool) async {
+        guard let place else { return goHome() }
+        let bossWasReady = save.bossIsReady(in: place)
+        let firstTime = !save.hasBeatenBoss(place)
+        let opened = save.record(outcome, in: place, boss: boss)
         store()
         screen = .result
         guard let m = save.monster else { return }
-        if outcome == .won {
-            sounds.play(.win)
-            sounds.play("crowd")
-            await pause(1.5)
-            await moment("level_up", "You won! \(m.name) is now level \(m.level).")
-        } else {
+        guard outcome == .won else {
             sounds.play(.lose)
             await pause(1.5)
             await moment(nil, "\(m.name) lost this one. After a rest, you can try again.")
+            return
         }
+        sounds.play(.win)
+        if boss { sounds.play("crowd") }
+        await pause(1.5)
+        var text = "You won! \(m.name) is now level \(m.level)."
+        if let opened {
+            text += " You beat \(place.boss.name)! \(opened.name) is now open."
+        } else if boss && firstTime {
+            text += " You beat \(place.boss.name), the last boss! You're a champion."
+        } else if !bossWasReady && save.bossIsReady(in: place) {
+            text += " Something big is awake. The boss of \(place.name) is ready for you."
+        }
+        await moment("level_up", text)
     }
 }

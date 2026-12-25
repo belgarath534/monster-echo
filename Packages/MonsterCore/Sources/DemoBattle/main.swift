@@ -12,7 +12,6 @@ func name(_ s: Sound?) -> String {
     case .attack(let e): return "attack_\(e.rawValue)"
     case .hit: return "hit"
     case .faint: return "faint"
-    case .crowd: return "crowd"
     case nil: return ""
     }
 }

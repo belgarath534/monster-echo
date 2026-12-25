@@ -1,3 +1,3 @@
-The first Monster Echo test! Tap your egg to hatch it, name your monster, then battle a wild one. Strike, use your power move or block. Best with headphones: your monster is on the left, the wild one is on the right.
+0.2: places to explore! Start in Whispering Woods. Explore to run into wild monsters or find eggs, and collect more monsters. Win 3 fights in a place to meet its boss, and beat the boss to open the next place: Moonlit Lake, then Ember Caves. Your monster from the first version is still here.
 
-Tell me: is anything not read by VoiceOver? Does the talking ever get cut off? Is the fight too slow or too fast?
+Tell me: is anything not read by VoiceOver, or cut off? Do the three places sound different enough? Are the bosses too hard or too easy?

@@ -13,7 +13,7 @@ public enum Side: String, Codable, Sendable {
 public enum Sound: Equatable, Sendable {
     case cry(Element)
     case attack(Element)
-    case hit, faint, crowd
+    case hit, faint
 }
 
 /// One moment of a battle: a sound, then what's said, and how both monsters are doing after it.
@@ -44,10 +44,13 @@ public struct Battle: Sendable {
     private(set) var wild: Fighter
     private var rng: AnyRandom
     public private(set) var outcome: Outcome?
+    /// A place's boss: has its own name and isn't "the wild" anything.
+    public let isBoss: Bool
 
-    public init(mine: Monster, wild: Monster, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
+    public init(mine: Monster, wild: Monster, isBoss: Bool = false, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
         self.mine = Fighter(mine)
         self.wild = Fighter(wild)
+        self.isBoss = isBoss
         self.rng = AnyRandom(rng)
     }
 
@@ -56,18 +59,19 @@ public struct Battle: Sendable {
     public var myHP: Int { mine.hp }
     public var wildHP: Int { wild.hp }
     public var myEnergy: Int { mine.energy }
-    var wildName: String { "the wild \(wild.monster.name)" }
+    /// "Wild Brinkle", or just the boss's name.
+    public var wildTitle: String { isBoss ? wild.monster.name : "Wild \(wild.monster.name)" }
 
     public var status: String {
         "\(mine.monster.name): \(mine.hp) of \(mine.monster.maxHP) health, \(mine.energy) energy. "
-            + "Wild \(wild.monster.name): \(wild.hp) of \(wild.monster.maxHP) health."
+            + "\(wildTitle): \(wild.hp) of \(wild.monster.maxHP) health."
     }
 
     public func opening() -> [Beat] {
-        [
-            beat(.crowd, nil, "Welcome to the arena!"),
+        let kind = "\(wild.monster.element.rawValue) monster, level \(wild.monster.level)."
+        return [
             beat(.cry(wild.monster.element), .wild,
-                 "A wild \(wild.monster.name)! It's a \(wild.monster.element.rawValue) monster, level \(wild.monster.level)."),
+                 isBoss ? "\(wild.monster.name) is here! The boss is a \(kind)" : "A wild \(wild.monster.name)! It's a \(kind)"),
             beat(.cry(mine.monster.element), .mine, "Go, \(mine.monster.name)!"),
         ]
     }
@@ -91,7 +95,7 @@ public struct Battle: Sendable {
     }
 
     private func title(_ side: Side) -> String {
-        side == .mine ? mine.monster.name : "The wild \(wild.monster.name)"
+        side == .mine ? mine.monster.name : isBoss ? wild.monster.name : "The wild \(wild.monster.name)"
     }
 
     private func beat(_ sound: Sound?, _ side: Side?, _ text: String) -> Beat {

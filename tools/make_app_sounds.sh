@@ -18,4 +18,11 @@ make batch-4/hit hit
 make batch-4/faint faint
 make batch-4/level_up level_up
 make batch-4/crowd crowd
-cp music/{menu,explore,win,lose}.mp3 music/arena-loop.m4a App/Music/
+make places/footsteps footsteps
+# Background loops: only the volume changes, so the end still meets the start.
+for place in woods lake caves; do
+  level=$(ffmpeg -hide_banner -i "sounds/places/$place.mp3" -af volumedetect -f null - 2>&1 | sed -n 's/.*mean_volume: \(.*\) dB/\1/p')
+  gain=$(awk "BEGIN { print -28 - ($level) }")
+  ffmpeg -v error -y -i "sounds/places/$place.mp3" -af "volume=${gain}dB,alimiter=limit=0.8:level=false" -map_metadata -1 -ar 44100 -ac 1 -c:a pcm_s16le "App/Sounds/place_$place.wav"
+done
+cp music/{menu,explore,win,lose}.mp3 music/arena-loop.m4a music/boss-loop.m4a App/Music/

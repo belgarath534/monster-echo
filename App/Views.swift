@@ -12,6 +12,8 @@ struct RootView: View {
                 case .egg: EggView()
                 case .naming: NamingView()
                 case .home: HomeView()
+                case .monsters: MonstersView()
+                case .place: PlaceView()
                 case .battle: BattleView()
                 case .result: ResultView()
                 }
@@ -57,7 +59,7 @@ struct TitleView: View {
 struct EggView: View {
     @EnvironmentObject var game: GameModel
     var body: some View {
-        Heading(text: "Your First Egg")
+        Heading(text: game.save.monsters.isEmpty ? "Your First Egg" : "An Egg")
         Text(game.line).font(.title3).multilineTextAlignment(.center)
         Button { game.tapEgg() } label: {
             Text("🥚").font(.system(size: 180)).frame(maxWidth: .infinity, minHeight: 300)
@@ -71,7 +73,7 @@ struct NamingView: View {
     @EnvironmentObject var game: GameModel
     @State private var name = ""
     var body: some View {
-        let kind = game.save.monster?.element.speciesName ?? "monster"
+        let kind = game.save.monsters.last?.element.speciesName ?? "monster"
         Heading(text: "Name Your \(kind)")
         TextField("Name", text: $name)
             .font(.title2)
@@ -89,8 +91,51 @@ struct HomeView: View {
             Heading(text: m.name)
             Text("Level \(m.level) \(m.element.rawValue) monster. \(m.maxHP) health.").font(.title3)
             Text("Battles won: \(game.save.wins). Lost: \(game.save.losses).")
-            BigButton(title: "Battle a Wild Monster") { game.fight() }
+            ForEach(Place.allCases, id: \.self) { place in
+                if game.save.isOpen(place) {
+                    BigButton(title: "Go to \(place.name)") { game.go(to: place) }
+                } else if let before = place.previous {
+                    Text("\(place.name) is locked. Beat the boss of \(before.name) to open it.")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            BigButton(title: "Your Monsters, \(game.save.monsters.count)", hint: "Pick who fights.") { game.showMonsters() }
             BigButton(title: "Hear \(m.name)") { game.hearCry() }
+        }
+    }
+}
+
+struct MonstersView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        Heading(text: "Your Monsters")
+        ForEach(Array(game.save.monsters.enumerated()), id: \.offset) { i, m in
+            let fighting = i == game.save.active
+            BigButton(title: "\(m.name), level \(m.level) \(m.element.rawValue)\(fighting ? " ✓" : "")",
+                      hint: fighting ? "" : "Makes \(m.name) your fighter.") { game.pick(i) }
+                .accessibilityLabel("\(m.name), level \(m.level) \(m.element.rawValue) monster")
+                .accessibilityAddTraits(fighting ? .isSelected : [])
+        }
+        Button("Home") { game.goHome() }.font(.title3).padding()
+    }
+}
+
+struct PlaceView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        if let place = game.place {
+            let left = Place.winsForBoss - game.save.wins(in: place)
+            Heading(text: place.name)
+            Text(game.line).font(.title3).multilineTextAlignment(.center).frame(minHeight: 70)
+            BigButton(title: "Explore") { game.explore() }
+            if game.save.bossIsReady(in: place) {
+                BigButton(title: "Fight \(place.boss.name)",
+                          hint: "The boss. Level \(place.boss.level)\(game.save.hasBeatenBoss(place) ? ", already beaten." : ".")") { game.challengeBoss() }
+            } else {
+                Text("Win \(left) more \(left == 1 ? "fight" : "fights") here to meet the boss.")
+            }
+            Button("Home") { game.goHome() }.font(.title3).padding()
         }
     }
 }
@@ -99,16 +144,16 @@ struct BattleView: View {
     @EnvironmentObject var game: GameModel
     var body: some View {
         if let b = game.battle {
-            Heading(text: "Arena")
+            Heading(text: b.isBoss ? "Boss Fight" : "Battle")
             HealthBar(name: b.myMonster.name, hp: game.myHP, max: b.myMonster.maxHP)
-            HealthBar(name: "Wild \(b.wildMonster.name)", hp: game.wildHP, max: b.wildMonster.maxHP)
+            HealthBar(name: b.wildTitle, hp: game.wildHP, max: b.wildMonster.maxHP)
             Text(game.line).font(.title3).multilineTextAlignment(.center).frame(minHeight: 70)
             BigButton(title: "Strike", hint: "A normal attack.") { game.choose(.strike) }
             BigButton(title: "\(b.myMonster.element.powerMoveName), \(b.myEnergy) energy",
                       hint: "A strong attack. Uses 1 energy.") { game.choose(.power) }
             BigButton(title: "Block", hint: "Halves the next hit and gives you 1 energy.") { game.choose(.block) }
             BigButton(title: "Status", hint: "Says how both monsters are doing.") { game.sayStatus() }
-            Button("Run Away") { game.goHome() }.font(.title3).padding()
+            Button("Run Away") { game.goBack() }.font(.title3).padding()
         }
     }
 }
@@ -132,6 +177,6 @@ struct ResultView: View {
     var body: some View {
         Heading(text: game.battle?.outcome == .won ? "You Won!" : "You Lost")
         Text(game.line).font(.title3).multilineTextAlignment(.center)
-        BigButton(title: "Continue") { game.goHome() }
+        BigButton(title: "Continue") { game.goBack() }
     }
 }

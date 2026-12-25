@@ -6,10 +6,11 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
 - Breed two monsters: the baby's cry mixes both parents' cries.
 - Battle other monsters in the arena.
 
-## Status: first battle
+## Status: 0.2, places
 
-Hatch an egg, name your monster (fire, water or plant), and fight wild monsters one at a time. Win to level up.
-Not yet: breeding, evolving, more monsters, bosses.
+Three places to explore: Whispering Woods, Moonlit Lake and Ember Caves. Find wild monsters and eggs, collect monsters and pick
+who fights. Three wins in a place wake its boss, and beating the boss opens the next place.
+Not yet: breeding, evolving, more than three kinds of monster.
 
 ## Layout
 
@@ -34,6 +35,7 @@ Not yet: breeding, evolving, more monsters, bosses.
 - `sounds/batch-4/`: hatching, getting hit, fainting, level up and the arena crowd are approved. Every monster shares one
   egg sound; the first try (`egg`) was rejected because it sounds like a ball.
 - `sounds/batch-5/`: two new tries at the egg. `sounds/new-eggs.mp3` plays both, numbered. Using `egg_shell_1` for now.
+- `sounds/places/`: background loops for the three places, and footsteps.
 
 ## Music
 

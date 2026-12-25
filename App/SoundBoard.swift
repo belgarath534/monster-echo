@@ -7,6 +7,7 @@ final class SoundBoard {
     enum Track: String {
         case menu, explore, win, lose
         case arena = "arena-loop"
+        case boss = "boss-loop"
         var loops: Bool { self != .win && self != .lose }
     }
 
@@ -16,7 +17,7 @@ final class SoundBoard {
     }
 
     private static let names = Element.allCases.flatMap { ["cry_\($0.rawValue)", "attack_\($0.rawValue)"] }
-        + ["egg", "egg_hatch", "hit", "faint", "level_up", "crowd"]
+        + ["egg", "egg_hatch", "hit", "faint", "level_up", "crowd", "footsteps"]
 
     private let engine = AVAudioEngine()
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
@@ -25,9 +26,12 @@ final class SoundBoard {
     private var buffers: [String: AVAudioPCMBuffer] = [:]
     private var music: AVAudioPlayer?
     private var track: Track?
+    private var ambience: AVAudioPlayer?
+    private var place: Place?
     /// Music steps back while someone is talking.
     var quietMusic = false { didSet { music?.setVolume(musicVolume, fadeDuration: 0.3) } }
-    private var musicVolume: Float { quietMusic ? 0.12 : 0.35 }
+    /// Even lower while a place's own sounds are playing.
+    private var musicVolume: Float { (quietMusic ? 0.12 : 0.35) * (place == nil ? 1 : 0.5) }
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback)
@@ -61,6 +65,7 @@ final class SoundBoard {
             MainActor.assumeIsolated {
                 self?.wake()
                 self?.music?.play()
+                self?.ambience?.play()
             }
         }
     }
@@ -90,7 +95,7 @@ final class SoundBoard {
 
     func play(_ new: Track) {
         guard new != track || music?.isPlaying != true else { return }
-        let ext = new == .arena ? "m4a" : "mp3"
+        let ext = new == .arena || new == .boss ? "m4a" : "mp3"
         guard let url = Bundle.main.url(forResource: new.rawValue, withExtension: ext) else {
             assertionFailure("Missing music: \(new.rawValue)")
             return
@@ -101,5 +106,23 @@ final class SoundBoard {
         music?.numberOfLoops = new.loops ? -1 : 0
         music?.volume = musicVolume
         music?.play()
+    }
+
+    /// The background of a place, or nil for none.
+    func ambience(_ new: Place?) {
+        guard new != place else { return }
+        place = new
+        ambience?.stop()
+        ambience = nil
+        music?.setVolume(musicVolume, fadeDuration: 0.5)
+        guard let new else { return }
+        guard let url = Bundle.main.url(forResource: "place_\(new.rawValue)", withExtension: "wav") else {
+            assertionFailure("Missing place: \(new.rawValue)")
+            return
+        }
+        ambience = try? AVAudioPlayer(contentsOf: url)
+        ambience?.numberOfLoops = -1
+        ambience?.volume = 0.7
+        ambience?.play()
     }
 }

@@ -61,29 +61,3 @@ public struct Monster: Codable, Equatable, Sendable {
 
     public mutating func levelUp() { level += 1 }
 }
-
-/// Everything that's saved.
-public struct SaveGame: Codable, Equatable, Sendable {
-    public var monster: Monster?
-    public var wins = 0
-    public var losses = 0
-
-    public init() {}
-
-    /// The next wild monster. The first one is never strong against yours.
-    public func nextWild<R: RandomNumberGenerator>(using rng: inout R) -> Monster? {
-        guard let mine = monster else { return nil }
-        let choices = Element.allCases.filter { wins > 0 || $0.beats != mine.element }
-        return Monster(element: choices.randomElement(using: &rng)!, level: mine.level)
-    }
-
-    public mutating func record(_ outcome: Battle.Outcome) {
-        switch outcome {
-        case .won:
-            wins += 1
-            monster?.levelUp()
-        case .lost:
-            losses += 1
-        }
-    }
-}

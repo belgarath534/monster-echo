@@ -23,6 +23,8 @@ jobs:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
       CERTS_REPO_TOKEN: ${{ secrets.CERTS_REPO_TOKEN }}
+      # The Intel Macs can be slow: fastlane's own limit of 3 seconds made an upload fail.
+      FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
     steps:
       - uses: actions/checkout@v4
 

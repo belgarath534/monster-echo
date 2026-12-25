@@ -20,6 +20,8 @@ Not yet: breeding, evolving, more monsters, bosses.
 - `project.yml`: the Xcode project, made with XcodeGen.
 - `tools/make_app_sounds.sh`: turns the picked sounds into the app's files. `tools/make_demo.py`: records a battle.
 - `.github/workflows/build.yml`: runs the tests and an unsigned iPhone build on every push.
+- `.github/workflows/testflight.yml`: sends the app to TestFlight, the same way as Outbreak 97. Actions tab, TestFlight, Run workflow.
+  What testers read is in `store/testflight.txt`.
 
 ## Sounds
 

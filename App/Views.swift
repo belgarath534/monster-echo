@@ -25,6 +25,7 @@ struct RootView: View {
                 case .bag: BagView()
                 case .meeting: MeetingView()
                 case .echo: EchoView()
+                case .merchant: MerchantView()
                 case .battle: BattleView()
                 case .result: ResultView()
                 }
@@ -195,7 +196,7 @@ struct PlaceView: View {
                 BigButton(title: "Ahead") { game.walk(1) }
                 BigButton(title: "Right") { game.walk(2) }
             }
-            BigButton(title: "Listen Again", hint: "Twinkling is an item. Rattling is a chest. Ticking is an egg. Wind is nothing much. Anything else is alive.") { game.listen() }
+            BigButton(title: "Listen Again", hint: "Twinkling is an item. Rattling is a chest. Ticking is an egg. Humming is somebody strange. Wind is nothing much. Anything else is a monster.") { game.listen() }
             if game.save.bossIsReady(in: place) {
                 BigButton(title: "Fight \(place.boss.name)",
                           hint: "The boss. Level \(place.boss.level)\(game.save.hasBeatenBoss(place) ? ", already beaten." : ".")") { game.challengeBoss() }
@@ -371,6 +372,20 @@ struct MeetingView: View {
             BigButton(title: "Sneak Away") { game.goBack() }
             BigButton(title: "Hear It Again", hint: "A rare monster's cry echoes.") { game.hearMet() }
         }
+    }
+}
+
+struct MerchantView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        Heading(text: "The Strange Merchant")
+        Line()
+        Purse()
+        ForEach(game.deals, id: \.self) { d in
+            BigButton(title: d.title, hint: d.pitch + " You can only take one.") { game.take(d) }
+                .opacity(game.save.canTake(d) ? 1 : 0.5)
+        }
+        BackButton(title: "No Thanks") { game.goBack() }
     }
 }
 

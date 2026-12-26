@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class GameModel: ObservableObject {
     enum Screen {
-        case title, egg, naming, home, monsters, skills, place, dungeon, town, shop, smith, nest, quests, book, bag, meeting, echo, battle, result
+        case title, egg, naming, home, monsters, skills, place, dungeon, town, shop, smith, nest, quests, book, bag, meeting, echo, merchant, battle, result
     }
 
     @Published private(set) var screen = Screen.title
@@ -28,6 +28,8 @@ final class GameModel: ObservableObject {
     /// The wild monster in front of you, before you've decided what to do.
     @Published private(set) var met: Monster?
     @Published private(set) var song: EchoSong?
+    /// The strange merchant's two offers.
+    @Published private(set) var deals: [Deal] = []
     private var venue: Venue?
     private var rng = SystemRandomNumberGenerator()
     /// Walking, until you know what you found. Talking can be interrupted, this can't.
@@ -347,9 +349,14 @@ final class GameModel: ObservableObject {
             case .loot: length = sounds.play("sparkle", pan: pan)
             case .chest: length = sounds.play("chest", pan: pan)
             case .egg: length = sounds.play("egg", pan: pan)
+            case .merchant: length = sounds.play("merchant", pan: pan)
             case .quiet: length = sounds.play("wind", pan: pan)
             }
-            await pause(min(length, 1.8) + 0.25)
+            // One side at a time: a long cry never runs into the next one.
+            await pause(min(length, 2.2))
+            guard !Task.isCancelled else { return }
+            sounds.stopEffects()
+            await pause(0.25)
         }
     }
 
@@ -385,6 +392,8 @@ final class GameModel: ObservableObject {
             case .chest:
                 await moment("chest", "A locked chest! The lock hums a song.")
                 if !Task.isCancelled { startSong(save.song(in: place, using: &rng)) }
+            case .merchant:
+                if !Task.isCancelled { meetMerchant() }
             case .wild(let wild):
                 if !Task.isCancelled { meet(wild) }
             }
@@ -429,6 +438,36 @@ final class GameModel: ObservableObject {
         guard let met else { return }
         sounds.stopEffects()
         sounds.cry(met, rate: 1)
+    }
+
+    // MARK: The strange merchant
+
+    private func meetMerchant() {
+        deals = save.deals(using: &rng)
+        line = ""
+        screen = .merchant
+        let two = deals
+        tell { [self] in
+            await pause(0.8)
+            await moment("merchant", longest: 2.5, Deal.hellos.randomElement()!)
+            await say("He opens his coat. \(two[0].title). \(two[0].pitch) Or: \(two[1].title). \(two[1].pitch)")
+        }
+    }
+
+    func take(_ deal: Deal) {
+        guard screen == .merchant, !walking, deals.contains(deal), let place else { return }
+        guard let result = save.take(deal, in: place, using: &rng) else {
+            tell { [self] in await moment("giggle", longest: 1.2, "\"You can't pay that. But I like that you tried.\"") }
+            return
+        }
+        store()
+        tell { [self] in
+            await moment("giggle", longest: 1.5, result)
+            await sayNews()
+            await say(Deal.goodbyes.randomElement()!)
+            if !Task.isCancelled { goBack() }
+        }
+        walking = true
     }
 
     // MARK: Echo songs

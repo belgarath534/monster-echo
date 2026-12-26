@@ -17,7 +17,7 @@ final class SoundBoard {
     }
 
     private static let names = Species.allCases.map { "cry_\($0.rawValue)" } + Element.allCases.map { "attack_\($0.rawValue)" }
-        + ["egg", "egg_hatch", "hit", "faint", "level_up", "crowd", "footsteps", "coins", "anvil", "potion", "evolve", "sparkle", "chest", "chest_open", "wind"]
+        + ["egg", "egg_hatch", "hit", "faint", "level_up", "crowd", "footsteps", "coins", "anvil", "potion", "evolve", "sparkle", "chest", "chest_open", "wind", "merchant", "giggle"]
 
     private let engine = AVAudioEngine()
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!

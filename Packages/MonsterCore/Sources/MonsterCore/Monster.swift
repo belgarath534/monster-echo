@@ -108,6 +108,7 @@ public struct Monster: Codable, Equatable, Sendable {
     }
 
     public mutating func levelUp() { level += 1 }
+    mutating func levelDown() { level = max(1, level - 1) }
 
     /// One for every level gained, until they're spent.
     public var skillPoints: Int { max(0, level - 1 - attackUps - healthUps) }

@@ -124,6 +124,7 @@ public enum Find: Equatable, Sendable {
     case egg(Egg)
     case loot(Loot)
     case chest
+    case merchant
     case quiet(String)
 }
 

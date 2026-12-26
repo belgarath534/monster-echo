@@ -7,13 +7,15 @@ The version numbers are a plan and can change.
 Everything offline at once: shop, blacksmith, dungeon, Echo Stone, auto battle, rare monsters, monster book, night and rain,
 daily quests, 12 more kinds of monster, evolving and breeding.
 
-## 0.7: exploring by ear (built)
+## 0.7: exploring by ear (on TestFlight)
 
-From testing 0.6: it was battle, upgrade, battle, upgrade. Now there's walking, finding items, chests and befriending.
+From testing 0.6: it was battle, upgrade, battle, upgrade. Now there's walking, finding items, chests and befriending. 0.7.1 adds the strange merchant.
 
 ## Next: more foundation, before online
 
 - A story: who you are, why monsters echo, and what's at the bottom of the dungeon.
+  The strange merchant is the only thing that doesn't echo. Why?
+- Hide and seek at night with something that stalks you, and fishing at the lake by listening for the splash.
 - Rivals and people to meet.
 - Teams of three, and a special move for each kind of monster.
 - More places, monsters and items.

@@ -1,4 +1,6 @@
-0.7: less battling, more exploring! In a place, listen to what's on the left, ahead and on the right, then pick a way. Twinkling is an item, rattling is a locked chest, ticking is an egg, and wind is nothing much. Anything else is alive.
+0.7.1: a strange merchant now turns up at random while you walk. Listen for humming. He has two odd offers, and you can take one. He's the only thing out there that doesn't echo. Also, left, ahead and right now play one at a time, so they're easier to tell apart.
+
+New in 0.7: less battling, more exploring! In a place, listen to what's on the left, ahead and on the right, then pick a way. Twinkling is an item, rattling is a locked chest, ticking is an egg, and wind is nothing much. Anything else is alive.
 
 When you meet a monster you can fight, sneak away, or befriend it: it sings a song of fire, water and plant sounds, and you echo it back. Chests open the same way. New items to find, use and sell, and a Bag. Friends count toward the boss, so you don't have to fight for everything.
 

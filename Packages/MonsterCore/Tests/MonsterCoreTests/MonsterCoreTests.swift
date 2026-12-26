@@ -143,7 +143,7 @@ final class MonsterCoreTests: XCTestCase {
                 switch save.explore(.woods, weather: Weather(night: true, rain: true), using: &rng) {
                 case .wild(let w): XCTAssertNotEqual(w.element.beats, e)
                 case .egg: XCTFail("An egg before the first win")
-                case .quiet, .loot, .chest: break
+                case .quiet, .loot, .chest, .merchant: break
                 }
             }
         }
@@ -384,13 +384,15 @@ final class MonsterCoreTests: XCTestCase {
                     counts["loot", default: 0] += 1
                     XCTAssertFalse([.whisperLeaf, .emberStone].contains(l), "Not from the lake")
                 case .chest: counts["chest", default: 0] += 1
+                case .merchant: counts["merchant", default: 0] += 1
                 case .quiet: counts["quiet", default: 0] += 1
                 }
             }
             XCTAssertTrue((1...2).contains(wild))
         }
         print("TRAILS \(counts.mapValues { $0 / 60 }) percent")
-        XCTAssertEqual(counts.count, 5)
+        XCTAssertEqual(counts.count, 6)
+        XCTAssertTrue((120...240).contains(counts["merchant"]!), "\(counts["merchant"]!) visits in 2000 walks")
     }
 
     func testLootInBattle() {
@@ -437,6 +439,36 @@ final class MonsterCoreTests: XCTestCase {
         XCTAssertEqual(save.chimeLeft, 0)
     }
 
+    func testStrangeMerchant() {
+        var rng = SeededRandom(3)
+        for _ in 0..<300 {   // broke, with a level 1 monster: there's still something to take
+            var save = newGame(.fire)
+            save.pay(save.coins)
+            let two = save.deals(using: &rng)
+            XCTAssertEqual(Set(two.map(\.title)).count, 2)
+            XCTAssertTrue(two.contains(where: save.canTake))
+        }
+        for deal in Deal.allCases {
+            var save = newGame(.fire)
+            save.earn(coins: 950)
+            save.record(.won, in: .place(.woods, boss: false), foe: m(.plant))
+            let before = save
+            XCTAssertNotNil(save.take(deal, in: .woods, using: &rng))
+            XCTAssertNotEqual(save, before)
+            XCTAssertGreaterThanOrEqual(save.coins, 0)
+        }
+        var save = newGame(.fire)
+        XCTAssertNil(save.take(.rareEgg, in: .woods, using: &rng))
+        XCTAssertNil(save.take(.sellLevel, in: .woods, using: &rng))
+        for _ in 0..<3 { _ = save.take(.jar, in: .woods, using: &rng) }
+        XCTAssertEqual(save.hatch()?.species.isHybrid, true)
+        save.earn(coins: 400)
+        _ = save.take(.rareEgg, in: .lake, using: &rng)
+        let rare = save.hatch()
+        XCTAssertEqual(rare?.isRare, true)
+        XCTAssertEqual(rare?.species.home, .lake)
+    }
+
     func testEchoSong() {
         var rng = SeededRandom(1)
         let save = newGame(.fire)
@@ -471,6 +503,7 @@ final class MonsterCoreTests: XCTestCase {
         save.keep(Egg(m(.plant, 5)))
         save.pickUp(.luckyChime); save.pickUp(.moonPearl)
         XCTAssertTrue(save.use(.luckyChime))
+        _ = save.take(.jar, in: .woods, using: &rng)
         save.record(.won, in: .dungeon(floor: 1), foe: m(.plant))
         save.record(.lost, in: .place(.lake, boss: false), foe: m(.plant))
         _ = save.takeNews()

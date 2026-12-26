@@ -24,6 +24,10 @@ public struct SaveGame: Codable, Equatable, Sendable {
     /// Walks left with better odds of meeting a rare.
     public private(set) var chimeLeft = 0
     public static let chimeSteps = 15
+    /// Jars of nothing from the strange merchant. Three make something.
+    var jars = 0
+    /// Walks since the merchant was last around.
+    private var sinceMerchant = 0
 
     /// The next dungeon floor to beat, the deepest one beaten, and how many times an Echo Stone took you back.
     public private(set) var floor = 1
@@ -60,7 +64,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
 
     private enum Keys: String, CodingKey {
         case version, monsters, active, eggs, nest, wins, losses, lossStreak, placeWins, bossesBeaten
-        case coins, orbs, potions, echoStones, floor, deepest, trips, seen, owned, questDay, quests, bag, chimeLeft
+        case coins, orbs, potions, echoStones, floor, deepest, trips, seen, owned, questDay, quests, bag, chimeLeft, jars, sinceMerchant
         case monster, egg   // older versions
     }
 
@@ -84,6 +88,8 @@ public struct SaveGame: Codable, Equatable, Sendable {
         echoStones = try get(.echoStones, or: 0)
         bag = try get(.bag, or: [:])
         chimeLeft = try get(.chimeLeft, or: 0)
+        jars = try get(.jars, or: 0)
+        sinceMerchant = try get(.sinceMerchant, or: 0)
         floor = max(1, try get(.floor, or: 1))
         deepest = try get(.deepest, or: 0)
         trips = try get(.trips, or: 0)
@@ -128,6 +134,8 @@ public struct SaveGame: Codable, Equatable, Sendable {
         try c.encode(echoStones, forKey: .echoStones)
         try c.encode(bag, forKey: .bag)
         try c.encode(chimeLeft, forKey: .chimeLeft)
+        try c.encode(jars, forKey: .jars)
+        try c.encode(sinceMerchant, forKey: .sinceMerchant)
         try c.encode(floor, forKey: .floor)
         try c.encode(deepest, forKey: .deepest)
         try c.encode(trips, forKey: .trips)
@@ -242,7 +250,32 @@ public struct SaveGame: Codable, Equatable, Sendable {
             ways = (0..<3).map { _ in explore(place, weather: weather, using: &rng) }
         } while !ways.contains(where: isWild) || ways.allSatisfy(isWild)
         if chimeLeft > 0 { chimeLeft -= 1 }
+        // The strange merchant: about one walk in ten, but never two visits close together.
+        sinceMerchant += 1
+        if sinceMerchant > 4 && Int.random(in: 0..<8, using: &rng) == 0,
+           let way = ways.indices.filter({ !isWild(ways[$0]) }).randomElement(using: &rng) {
+            ways[way] = .merchant
+            sinceMerchant = 0
+        }
         return ways
+    }
+
+    // MARK: Paying and earning
+
+    mutating func pay(_ price: Int) { coins -= price }
+
+    mutating func earn(coins c: Int = 0, orbs o: Int = 0) {
+        coins += c
+        orbs += o
+    }
+
+    mutating func loseLevel() {
+        if monsters.indices.contains(active) { monsters[active].levelDown() }
+    }
+
+    mutating func addEgg<R: RandomNumberGenerator>(from kinds: [Species], rare: Bool = false, using rng: inout R) {
+        let plain = newEgg(from: kinds, level: 1, using: &rng).monster
+        eggs.append(Egg(Monster(species: plain.species, sex: plain.sex, isRare: rare)))
     }
 
     // MARK: Your bag

@@ -37,6 +37,8 @@ public struct Monster: Codable, Equatable, Sendable {
     public let cryMix: Species?
     /// Taught by Coach Vera.
     public internal(set) var special: Special?
+    /// Its echo was stolen: no cry, and no power moves, until it comes home.
+    public internal(set) var isSilent = false
 
     public init(name: String = "", species: Species, level: Int = 1, sex: Sex = .female, isRare: Bool = false,
                 generation: Int = 0, second: Element? = nil, cryMix: Species? = nil) {
@@ -54,7 +56,7 @@ public struct Monster: Codable, Equatable, Sendable {
     // MARK: Loading, also from older versions
 
     private enum CodingKeys: String, CodingKey {
-        case name, species, level, sex, isRare, attackUps, healthUps, claws, armor, powerUps, generation, second, cryMix, special
+        case name, species, level, sex, isRare, attackUps, healthUps, claws, armor, powerUps, generation, second, cryMix, special, isSilent
     }
     private enum OldKeys: String, CodingKey { case element }
 
@@ -79,6 +81,7 @@ public struct Monster: Codable, Equatable, Sendable {
         second = try c.decodeIfPresent(Element.self, forKey: .second)
         cryMix = try c.decodeIfPresent(Species.self, forKey: .cryMix)
         special = try c.decodeIfPresent(Special.self, forKey: .special)
+        isSilent = try c.decodeIfPresent(Bool.self, forKey: .isSilent) ?? false
     }
 
     // MARK: How strong it is
@@ -99,7 +102,7 @@ public struct Monster: Codable, Equatable, Sendable {
     /// "Rare young female Thornling"
     public var kind: String {
         let age = stage == .young ? "young " : stage == .elder ? "elder " : ""
-        return "\(isRare ? "rare " : "")\(age)\(sex.rawValue) \(species.name)"
+        return "\(isSilent ? "silent " : "")\(isRare ? "rare " : "")\(age)\(sex.rawValue) \(species.name)"
     }
 
     // MARK: Changing it

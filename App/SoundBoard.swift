@@ -17,7 +17,7 @@ final class SoundBoard {
     }
 
     private static let names = Species.allCases.map { "cry_\($0.rawValue)" } + Element.allCases.map { "attack_\($0.rawValue)" }
-        + ["egg", "egg_hatch", "hit", "faint", "level_up", "crowd", "footsteps", "coins", "anvil", "potion", "evolve", "sparkle", "chest", "chest_open", "wind", "merchant", "giggle", "knock"]
+        + ["egg", "egg_hatch", "hit", "faint", "level_up", "crowd", "footsteps", "coins", "anvil", "potion", "evolve", "sparkle", "chest", "chest_open", "wind", "merchant", "giggle", "knock", "jar_close", "jar_break"]
 
     private let engine = AVAudioEngine()
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
@@ -115,6 +115,8 @@ final class SoundBoard {
     /// A monster's cry. A baby's other parent answers inside it, and a rare one's cry echoes. Says how long it lasts.
     @discardableResult
     func cry(_ m: Monster, pan: Float = 0, rate: Float, volume: Float = 1) -> Double {
+        // Its echo was stolen. The silence is the point.
+        if m.isSilent { return 1 }
         let length = play("cry_\(m.species.rawValue)", pan: pan, rate: rate, volume: volume)
         if let mix = m.cryMix { later(0.25) { $0.play("cry_\(mix.rawValue)", pan: pan, rate: rate * 1.1, volume: 0.55 * volume) } }
         if m.isRare {

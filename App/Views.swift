@@ -29,6 +29,7 @@ struct RootView: View {
                 case .houses: HousesView()
                 case .house: HouseView()
                 case .arena: ArenaView()
+                case .shrine: ShrineView()
                 case .battle: BattleView()
                 case .result: ResultView()
                 }
@@ -144,6 +145,7 @@ struct HomeView: View {
                 }
             }
             BigButton(title: "The Dungeon, Floor \(game.save.floor)") { game.goToDungeon() }
+            BigButton(title: "Echo Shrine\(game.save.silentMonsters.isEmpty ? "" : ", an echo is missing")", hint: "Sing with the old stones for a blessing, or to call a stolen echo home.") { game.goToShrine() }
             BigButton(title: "Bag", hint: "Things you've found.") { game.open(.bag) }
             BigButton(title: "Town", hint: "The arena, houses to visit, the shop, the blacksmith and the nest.") { game.open(.town) }
             BigButton(title: "Your Monsters, \(game.save.monsters.count)", hint: "Pick who fights.") { game.open(.monsters) }
@@ -267,6 +269,9 @@ struct HouseView: View {
                 BigButton(title: title(want), hint: game.save.canHelp(n) ? "" : "You don't have that yet.") { game.helpNeighbor() }
                     .opacity(game.save.canHelp(n) ? 1 : 0.5)
             }
+            if n == .nobody && game.canFaceQuietMan {
+                BigButton(title: "Face the Man With No Echo", hint: "If you lose, he takes your monster's echo.") { game.faceQuietMan() }
+            }
             if n == .vera { lessons }
             if n == .tobin { swaps }
             BackButton(title: "Leave") { game.open(.houses) }
@@ -302,6 +307,20 @@ struct HouseView: View {
                 BigButton(title: game.swapping == i ? "Yes, swap \(m.name)" : "Swap \(m.name), level \(m.level) \(m.kind)") { game.offerSwap(i) }
             }
         }
+    }
+}
+
+struct ShrineView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        let save = game.save, silent = save.silentMonsters
+        Heading(text: "Echo Shrine")
+        Line()
+        if save.blessedLeft > 0 { Text("Blessed for \(count(save.blessedLeft, "more fight")).").font(.title3) }
+        ForEach(silent, id: \.self) { i in Text("\(save.monsters[i].name) has no echo.").font(.title3) }
+        BigButton(title: silent.isEmpty ? "Sing for a Blessing" : "Call the Echo Home",
+                  hint: silent.isEmpty ? "One blessing a day. Your monsters hit harder for \(SaveGame.blessedFights) fights." : "A long song of 6 sounds. You can try as often as you like.") { game.singAtShrine() }
+        BackButton(title: "Home") { game.goHome() }
     }
 }
 
@@ -403,14 +422,21 @@ struct BookView: View {
         let save = game.save
         Heading(text: "Monster Book")
         Text("You've had \(Species.allCases.filter(save.hasOwned).count) of \(Species.allCases.count) kinds. Tap one to hear it.").font(.title3)
-        ForEach(Array(Species.allCases.enumerated()), id: \.offset) { i, s in
-            if save.hasSeen(s) {
-                BigButton(title: "\(s.name), \(s.element.rawValue)\(save.hasOwned(s) ? "" : ", only seen")", hint: s.about) { game.hear(s) }
+        ForEach(Place.allCases, id: \.self) { place in page(place.name, Species.allCases.filter { $0.home == place }) }
+        page("Hybrids", Species.allCases.filter(\.isHybrid))
+        BackButton(title: "Home") { game.goHome() }
+    }
+
+    /// Headings, so VoiceOver can jump from place to place.
+    @ViewBuilder private func page(_ title: String, _ kinds: [Species]) -> some View {
+        Text("\(title), \(kinds.filter(game.save.hasOwned).count) of \(kinds.count)").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        ForEach(kinds, id: \.self) { s in
+            if game.save.hasSeen(s) {
+                BigButton(title: "\(s.name), \(s.element.rawValue)\(game.save.hasOwned(s) ? "" : ", only seen")", hint: s.about) { game.hear(s) }
             } else {
-                Text("Number \(i + 1). Silence. \(clue(s))").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(8)
+                Text("Silence. \(clue(s))").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(8)
             }
         }
-        BackButton(title: "Home") { game.goHome() }
     }
 
     private func clue(_ s: Species) -> String {
@@ -474,14 +500,14 @@ struct MerchantView: View {
 struct EchoView: View {
     @EnvironmentObject var game: GameModel
     var body: some View {
-        Heading(text: game.met == nil ? "The Lock's Song" : "Its Song")
+        Heading(text: game.singer == .lock ? "The Lock's Song" : game.singer == .shrine ? "The Shrine's Song" : "Its Song")
         Line()
         if let song = game.song { Text("\(song.answered) of \(song.notes.count)").font(.title2) }
         ForEach(Element.allCases, id: \.self) { e in
             BigButton(title: e.rawValue.capitalized) { game.answer(e) }
         }
         BigButton(title: "Hear the Song Again", hint: "As often as you like. Your answer starts over.") { game.hearSong() }
-        BackButton(title: "Leave") { game.goBack() }
+        BackButton(title: "Leave") { if game.singer == .shrine { game.goToShrine() } else { game.goBack() } }
     }
 }
 

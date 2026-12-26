@@ -16,10 +16,13 @@ From testing 0.6: it was battle, upgrade, battle, upgrade. Now there's walking, 
 Houses with neighbors who want things and know secrets, special moves, monster swaps, a house that's locked until night, and
 an arena against made-up trainers. Later the same arena is where you fight real friends.
 
+## 0.9: the man with no echo (built)
+
+40 kinds of monster, the story fight, the Echo Shrine, and ten named dungeon bosses with special moves.
+
 ## Next: more foundation, before online
 
-- A story: who you are, why monsters echo, and what's at the bottom of the dungeon.
-  The neighbors already hint at it: a man sold his echo, and nobody remembers his name. The ending isn't decided.
+- More story: what's in the last jar, and what's behind the door at the bottom of the dungeon.
 - Hide and seek at night with something that stalks you, and fishing at the lake by listening for the splash.
 - Teams of three.
 - More places, monsters and items.
@@ -37,7 +40,7 @@ an arena against made-up trainers. Later the same arena is where you fight real 
 
 As many as it takes. No rush to 1.0.
 
-- More monsters. The goal is 100, and there are 15.
+- More monsters. The goal is 100, and there are 40.
 
 ## 1.0: the App Store
 

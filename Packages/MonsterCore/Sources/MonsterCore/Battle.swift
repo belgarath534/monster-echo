@@ -58,19 +58,23 @@ public struct Battle: Sendable {
     public let isBoss: Bool
     /// The other monster belongs to somebody in the arena.
     public let trainer: Trainer?
+    /// The shrine's blessing.
+    public let isBlessed: Bool
+    static let blessing = 1.15
     /// You noticed that the wild monster is a rare one.
     public private(set) var spottedRare = false
     public private(set) var hasGuessedRare = false
 
-    public init(mine: Monster, trainer: Trainer, isChampion: Bool, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
-        self.init(mine: mine, wild: trainer.monster, isBoss: isChampion, trainer: trainer, rng: rng)
+    public init(mine: Monster, trainer: Trainer, isChampion: Bool, isBlessed: Bool = false, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
+        self.init(mine: mine, wild: trainer.monster, isBoss: isChampion, trainer: trainer, isBlessed: isBlessed, rng: rng)
     }
 
-    public init(mine: Monster, wild: Monster, isBoss: Bool = false, trainer: Trainer? = nil, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
+    public init(mine: Monster, wild: Monster, isBoss: Bool = false, trainer: Trainer? = nil, isBlessed: Bool = false, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
         self.mine = Fighter(mine)
         self.wild = Fighter(wild)
         self.isBoss = isBoss
         self.trainer = trainer
+        self.isBlessed = isBlessed
         self.rng = AnyRandom(rng)
     }
 
@@ -108,6 +112,9 @@ public struct Battle: Sendable {
     public mutating func take(_ move: Move) -> [Beat] {
         guard outcome == nil else { return [] }
         if move == .second && mine.monster.second == nil { return [] }
+        if mine.monster.isSilent && (move == .power || move == .second || (move == .special && mine.monster.special != nil)) {
+            return [beat(nil, nil, "\(mine.monster.name) tries, but no sound comes out. Without its echo it has no power moves.")]
+        }
         if move == .special {
             guard let special = mine.monster.special else { return [] }
             if mine.energy < Special.energy {
@@ -239,6 +246,7 @@ public struct Battle: Sendable {
         let luck = Double.random(in: 0.7...1.3, using: &rng)
         let raw = power * self[side].monster.attack / self[target].monster.strength * multiplier * luck * (blocked ? Self.blockedDamage : 1)
             * (self[side].charged ? Self.chargedDamage : 1)
+            * (side == .mine && isBlessed ? Self.blessing : 1)
             * (side == .wild && !isBoss ? Self.wildDamage : 1)
         let charged = self[side].charged
         self[side].charged = false
@@ -263,6 +271,7 @@ public struct Battle: Sendable {
     /// The wild monster isn't clever: it mostly attacks, and blocks now and then.
     private mutating func wildMove() -> Move {
         let roll = Double.random(in: 0..<1, using: &rng)
+        if wild.monster.special != nil && wild.energy >= Special.energy && roll < 0.35 { return .special }
         if wild.energy > 0 && roll < 0.4 { return .power }
         return roll < 0.9 ? .strike : .block
     }
@@ -291,13 +300,13 @@ public struct SeededRandom: RandomNumberGenerator, Sendable {
 /// Plays by itself.
 public enum Robot {
     /// Power moves while there's energy, then strikes. For tests and the demo.
-    public static func move(in b: Battle) -> Move { b.myEnergy > 0 ? .power : .strike }
+    public static func move(in b: Battle) -> Move { b.myEnergy > 0 && !b.myMonster.isSilent ? .power : .strike }
 
     /// Auto battle: block, then hit hard with whichever power works best.
     public static func auto(in b: Battle) -> Move {
         let foe = b.wildMonster.element
         var best = Move.strike
-        if b.myEnergy > 0 {
+        if b.myEnergy > 0 && !b.myMonster.isSilent {
             best = .power
             if let second = b.myMonster.second,
                second.multiplier(against: foe) > b.myMonster.element.multiplier(against: foe) { best = .second }

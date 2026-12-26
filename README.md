@@ -6,16 +6,17 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
 - Breed two monsters: the baby's cry mixes both parents' cries.
 - Battle other monsters in the arena.
 
-## Status: 0.8, the town
+## Status: 0.9, the man with no echo
 
 - Three places to walk around in, choosing left, ahead or right by what you hear: items, chests, eggs, monsters.
 - Wild monsters can be fought, avoided, or befriended by echoing their song. Chests open with a song too.
 - A strange merchant who turns up at random with two odd offers. He doesn't echo.
-- An endless dungeon, 15 kinds of monster, night and rain, bosses, rare monsters you catch by ear.
+- An endless dungeon, 40 kinds of monster, night and rain, bosses, rare monsters you catch by ear.
 - Eggs, breeding with cries that mix, secret hybrids, evolving.
 - A town with houses to visit, neighbors with favors and secrets, special moves, monster swaps, and an arena of trainers.
 - Shop, blacksmith, bag, skill points, daily quests, monster book, auto battle.
-- Not yet: the end of the story, and anything online. The full list is in `docs/ROADMAP.md`.
+- The story: a man who sold his echo takes your monster's if you lose to him. The Echo Shrine can call it home.
+- Not yet: anything online. The full list is in `docs/ROADMAP.md`.
 
 ## Layout
 
@@ -46,6 +47,7 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
   from two others by `tools/make_app_sounds.sh`.
 - `sounds/batch-7/`: twinkling items, locked and opening chests, wind, and the strange merchant.
 - `sounds/batch-8/`: the town and a knock on a door.
+- `sounds/batch-9/`: cries for 25 more monsters, the shrine, and jars closing and breaking.
 
 ## Music
 

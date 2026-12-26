@@ -1,7 +1,9 @@
-0.8: a real town! Visit the houses: Granny Moss, Tobin, Coach Vera, Captain Reed and Old Ash all want something, and each of them knows a little about why monsters echo. Coach Vera teaches special moves. Tobin swaps monsters. The Empty House is locked. Until night.
+0.9: 40 kinds of monster, the Echo Shrine, and the man with no echo.
 
-And the arena: trainers with big mouths, and a champion every five ranks. Watch out for Kevin.
+The neighbors in town know who the strange merchant really is. Help them until they've told you enough, then go to the Empty House at night. If you lose to him, he takes your monster's echo: no cry and no power moves. Beat him to get it back, or sing for it at the Echo Shrine. The shrine also blesses you once a day.
 
-New in 0.7.1: a strange merchant you can meet while walking. Listen for humming.
+Dungeon bosses have names now, and their own special moves. 25 new monsters live in the woods, the lake and the caves.
 
-Tell me: who's your favorite neighbor? Is there enough to do besides battling now? Is anything cut off or not read?
+New in 0.8: a town with houses to visit, special moves, monster swaps, and an arena.
+
+Tell me: which new cries are bad? Does losing an echo feel scary, or just annoying?

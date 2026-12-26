@@ -124,6 +124,15 @@ final class MonsterCoreTests: XCTestCase {
         for place in Place.allCases { XCTAssertGreaterThanOrEqual(place.species(in: Weather()).count, 2) }
     }
 
+    func testThereAre40KindsSpreadOut() {
+        XCTAssertEqual(Species.allCases.count, 40)
+        XCTAssertEqual(Set(Species.allCases.map(\.about)).count, 40)
+        for place in Place.allCases {
+            // Every place has all three types, by day and in dry weather.
+            XCTAssertEqual(Set(place.species(in: Weather()).map(\.element)).count, 3, place.name)
+        }
+    }
+
     func testSkillPoints() throws {
         var x = m(.plant, 3)
         XCTAssertEqual(x.skillPoints, 2)
@@ -153,13 +162,14 @@ final class MonsterCoreTests: XCTestCase {
         var rng = SeededRandom(11)
         var save = newGame(.water)
         save.record(.won, in: .place(.woods, boss: false), foe: m(.plant))
-        for _ in 0..<12 {
+        let woods = Place.woods.species(in: Weather())
+        for _ in 0..<(woods.count * 3) {
             while true {
                 if case .egg(let egg) = save.explore(.woods, using: &rng) { save.keep(egg); break }
             }
             _ = save.hatch()
         }
-        for s in Place.woods.species(in: Weather()) { XCTAssertEqual(save.monsters.filter { $0.species == s }.count, 4) }
+        for s in woods { XCTAssertEqual(save.monsters.filter { $0.species == s }.count, 3) }
     }
 
     func testPlacesOpenInOrder() {
@@ -616,6 +626,90 @@ final class MonsterCoreTests: XCTestCase {
             XCTAssertGreaterThan(lost, 40 * 4)
             XCTAssertLessThan(lost, 40 * 30)
         }
+    }
+
+    // MARK: The man with no echo
+
+    func testQuietManTakesEchoesAndYouCanGetThemBack() throws {
+        var rng = SeededRandom(1), save = newGame(.fire)
+        save.startDay("2026-12-26")
+        XCTAssertFalse(save.knowsQuietMan)
+        for _ in 0..<3 { save.pickUp(.whisperLeaf); save.pickUp(.whisperLeaf); _ = save.help(.granny) }
+        XCTAssertFalse(save.knowsQuietMan)
+        save.pickUp(.moonPearl); save.pickUp(.moonPearl); _ = save.help(.reed)
+        XCTAssertTrue(save.knowsQuietMan)
+
+        // Lose, and it's silent: no power moves, no babies, but it can still fight.
+        save.record(.lost, in: .quietMan, foe: save.hush(using: &rng))
+        XCTAssertTrue(save.monster!.isSilent)
+        XCTAssertTrue(save.takeNews().contains { $0.contains("He has its echo") })
+        var b = Battle(mine: save.monster!, wild: m(.fire), rng: SeededRandom(1))
+        let hp = b.wildHP
+        XCTAssertEqual(b.take(.power).count, 1)
+        XCTAssertEqual(b.wildHP, hp)
+        XCTAssertNotNil(finish(b, Robot.auto).outcome)
+        save.keep(Egg(Monster(species: .brinkle, sex: .male))); _ = save.hatch()
+        XCTAssertEqual(save.breedProblem(0, 1), .silent)
+        XCTAssertEqual(try JSONDecoder().decode(SaveGame.self, from: JSONEncoder().encode(save)).monster?.isSilent, true)
+
+        // The shrine brings it home, and blesses you when there's nothing to bring.
+        XCTAssertEqual(save.shrineSong(using: &rng).notes.count, 6)
+        XCTAssertTrue(save.finishShrineSong().contains("comes home"))
+        XCTAssertFalse(save.monster!.isSilent)
+        XCTAssertEqual(save.shrineSong(using: &rng).notes.count, 4)
+        XCTAssertTrue(save.finishShrineSong().contains("blesses"))
+        XCTAssertFalse(save.canBeBlessed)
+        XCTAssertEqual(save.blessedLeft, SaveGame.blessedFights)
+
+        // Beating him gives everything back.
+        save.record(.lost, in: .quietMan, foe: save.hush(using: &rng))
+        for round in 1...QuietMan.rounds {
+            save.record(.won, in: .quietMan, foe: save.hush(using: &rng))
+            XCTAssertEqual(save.quietWins, round)
+            XCTAssertTrue(save.silentMonsters.isEmpty)
+        }
+        XCTAssertTrue(save.quietManIsGone)
+        while save.eggs.count > 1 { _ = save.hatch() }
+        let last = save.hatch()!
+        XCTAssertTrue(last.isRare && last.species.isHybrid)
+    }
+
+    func testQuietManIsHardButFair() {
+        for (round, low, high) in [(0, 25, 90), (1, 15, 85), (2, 10, 80)] {
+            var won = 0, wonAuto = 0
+            for seed in 0..<300 {
+                var rng = SeededRandom(UInt64(seed)), save = newGame(Element.allCases[seed % 3])
+                for _ in 0..<9 { save.record(.won, in: .place(.woods, boss: false), foe: m(.plant)) }
+                for _ in 0..<round { save.record(.won, in: .quietMan, foe: m(.plant)) }
+                while save.upgrade(save.monster!.attackUps <= save.monster!.healthUps ? .attack : .health) {}
+                let foe = save.hush(using: &rng)
+                if finish(Battle(mine: save.monster!, wild: foe, isBoss: true, rng: SeededRandom(UInt64(seed))), Robot.move).outcome == .won { won += 1 }
+                if finish(Battle(mine: save.monster!, wild: foe, isBoss: true, rng: SeededRandom(UInt64(seed))), Robot.auto).outcome == .won { wonAuto += 1 }
+            }
+            print("QUIET round \(round + 1): \(won / 3)% won simply, \(wonAuto / 3)% won blocking")
+            XCTAssertTrue((low...high).contains(won / 3))
+        }
+    }
+
+    func testDungeonBossesHaveNamesAndMoves() {
+        var save = newGame(.fire), rng = SeededRandom(1), names = Set<String>()
+        for f in 1...100 {
+            if SaveGame.isBossFloor(save.floor) {
+                let boss = save.dungeonFoe(using: &rng)
+                XCTAssertNotNil(boss.special)
+                XCTAssertFalse(save.bossLine.isEmpty)
+                names.insert(boss.name)
+            }
+            save.record(.won, in: .dungeon(floor: f), foe: m(.plant))
+        }
+        XCTAssertEqual(names.count, 10)
+    }
+
+    func testBlessingHelps() {
+        func wins(_ blessed: Bool) -> Int {
+            (0..<600).filter { finish(Battle(mine: m(.fire, 10), wild: m(.fire, 11), isBoss: true, isBlessed: blessed, rng: SeededRandom(UInt64($0))), Robot.move).outcome == .won }.count
+        }
+        XCTAssertGreaterThan(wins(true), wins(false) + 60)
     }
 
     // MARK: Saving

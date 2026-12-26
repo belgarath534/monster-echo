@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class GameModel: ObservableObject {
     enum Screen {
-        case title, egg, naming, home, monsters, skills, place, dungeon, town, shop, smith, nest, quests, book, bag, meeting, echo, merchant, houses, house, arena, battle, result
+        case title, egg, naming, home, monsters, skills, place, dungeon, town, shop, smith, nest, quests, book, bag, meeting, echo, merchant, houses, house, arena, shrine, battle, result
     }
 
     @Published private(set) var screen = Screen.title
@@ -32,6 +32,8 @@ final class GameModel: ObservableObject {
     /// The wild monster in front of you, before you've decided what to do.
     @Published private(set) var met: Monster?
     @Published private(set) var song: EchoSong?
+    enum Singer { case lock, monster, shrine }
+    @Published private(set) var singer = Singer.lock
     /// The strange merchant's two offers.
     @Published private(set) var deals: [Deal] = []
     private var venue: Venue?
@@ -164,6 +166,10 @@ final class GameModel: ObservableObject {
         auto = false
         if case .dungeon = venue { return goToDungeon() }
         if case .arena = venue { return goToArena() }
+        if case .quietMan = venue {
+            venue = nil
+            return open(.houses)
+        }
         guard let place else { return goHome() }
         settle()
         line = ""
@@ -312,7 +318,8 @@ final class GameModel: ObservableObject {
             return
         }
         guard save.breed(first, index, using: &rng) else {
-            tell { [self] in await say("You need one female and one male.") }
+            let silent = save.breedProblem(first, index) == .silent
+            tell { [self] in await say(silent ? "One of them has no echo to give. Get it back first." : "You need one female and one male.") }
             return
         }
         store()
@@ -361,7 +368,10 @@ final class GameModel: ObservableObject {
 
     func chat() {
         guard let n = visiting else { return }
-        tell { [self] in await say(n.chat.randomElement()!) }
+        tell { [self] in
+            await say(n.chat.randomElement()!)
+            if n == .nobody && !save.knowsQuietMan { await say("You feel like the neighbors know more about this house than they've told you.") }
+        }
     }
 
     func helpNeighbor() {
@@ -505,7 +515,7 @@ final class GameModel: ObservableObject {
                 if !Task.isCancelled { showEgg() }
             case .chest:
                 await moment("chest", "A locked chest! The lock hums a song.")
-                if !Task.isCancelled { startSong(save.song(in: place, using: &rng)) }
+                if !Task.isCancelled { startSong(save.song(in: place, using: &rng), by: .lock) }
             case .merchant:
                 if !Task.isCancelled { meetMerchant() }
             case .wild(let wild):
@@ -545,7 +555,7 @@ final class GameModel: ObservableObject {
 
     func befriendMet() {
         guard screen == .meeting, let met, let place else { return }
-        startSong(save.song(in: place, for: met, using: &rng))
+        startSong(save.song(in: place, for: met, using: &rng), by: .monster)
     }
 
     func hearMet() {
@@ -586,13 +596,18 @@ final class GameModel: ObservableObject {
 
     // MARK: Echo songs
 
-    private func startSong(_ new: EchoSong) {
+    private func startSong(_ new: EchoSong, by who: Singer) {
         song = new
+        singer = who
         line = ""
         screen = .echo
         tell { [self] in
             await pause(0.8)
-            await say(met == nil ? "Listen to the lock, then echo it back." : "It's singing to you. Listen, then echo it back.")
+            switch who {
+            case .lock: await say("Listen to the lock, then echo it back.")
+            case .monster: await say("It's singing to you. Listen, then echo it back.")
+            case .shrine: await say("The stones begin to sing. Listen, then echo them back.")
+            }
             await playSong()
         }
         singing = true
@@ -621,7 +636,7 @@ final class GameModel: ObservableObject {
     }
 
     func answer(_ note: Element) {
-        guard screen == .echo, !singing, !walking, var now = song, let place else { return }
+        guard screen == .echo, !singing, !walking, var now = song else { return }
         let result = now.answer(note)
         song = now
         guard result != .right else {
@@ -634,10 +649,12 @@ final class GameModel: ObservableObject {
             sounds.play("attack_\(note.rawValue)")
             return
         }
-        let wild = met
+        let wild = singer == .monster ? met : nil
         tell { [self] in
             sounds.play("attack_\(note.rawValue)")
             await pause(0.9)
+            if singer == .shrine { return await endShrineSong(result) }
+            guard let place else { return goHome() }
             if result == .finished, let wild {
                 await makeFriend(wild, in: place)
             } else if result == .finished {
@@ -656,6 +673,56 @@ final class GameModel: ObservableObject {
             }
         }
         walking = true
+    }
+
+    // MARK: The shrine
+
+    func goToShrine() {
+        settle()
+        place = nil
+        venue = nil
+        met = nil
+        line = ""
+        screen = .shrine
+        sounds.play(.explore)
+        sounds.ambience(["shrine"])
+        let silent = save.silentMonsters.map { save.monsters[$0].name }
+        tell { [self] in
+            await pause(1)
+            if silent.isEmpty {
+                await say(save.canBeBlessed ? "Old stones in a ring. When you breathe, they hum. Sing with them, and they'll bless your next fights."
+                    : "The stones are still humming your song from today.")
+            } else {
+                await say("The stones go quiet when they see \(silent.joined(separator: " and ")). They know what's missing. Sing with them, and call the echo home.")
+            }
+        }
+    }
+
+    func singAtShrine() {
+        guard screen == .shrine else { return }
+        startSong(save.shrineSong(using: &rng), by: .shrine)
+    }
+
+    private func endShrineSong(_ result: EchoSong.Answer) async {
+        if result == .finished {
+            let who = save.silentMonsters.first
+            let text = save.finishShrineSong()
+            store()
+            await moment(who == nil ? "evolve" : "jar_break", longest: 2.5, text)
+            if let who { await cry(save.monsters[who], "\(save.monsters[who].name) sings, and you can hear how happy it is.") }
+        } else {
+            await say("Not quite. The stones wait. You can always try again.")
+        }
+        if !Task.isCancelled { goToShrine() }
+    }
+
+    // MARK: The man with no echo
+
+    var canFaceQuietMan: Bool { save.knowsQuietMan && !save.quietManIsGone && isNight }
+
+    func faceQuietMan() {
+        guard screen == .house, visiting == .nobody, canFaceQuietMan else { return }
+        fight(save.hush(using: &rng), in: .quietMan)
     }
 
     private func makeFriend(_ wild: Monster, in place: Place) async {
@@ -750,7 +817,10 @@ final class GameModel: ObservableObject {
         case .place(_, let isBoss): boss = isBoss
         case .dungeon(let floor):
             boss = SaveGame.isBossFloor(floor)
-            intro = boss ? "Floor \(floor). A boss!" : "Floor \(floor)."
+            intro = boss ? "Floor \(floor). \(save.bossLine)" : "Floor \(floor)."
+        case .quietMan:
+            boss = true
+            intro = save.quietManLine
         case .arena(let rank):
             boss = Trainer.isChampion(rank)
             trainer = save.challenger
@@ -760,7 +830,8 @@ final class GameModel: ObservableObject {
         venue = new
         save.meet(wild)
         store()
-        let b = trainer.map { Battle(mine: mine, trainer: $0, isChampion: boss) } ?? Battle(mine: mine, wild: wild, isBoss: boss)
+        let b = trainer.map { Battle(mine: mine, trainer: $0, isChampion: boss, isBlessed: save.blessedLeft > 0) }
+            ?? Battle(mine: mine, wild: wild, isBoss: boss, isBlessed: save.blessedLeft > 0)
         battle = b
         myHP = b.myHP
         wildHP = b.wildHP
@@ -771,6 +842,7 @@ final class GameModel: ObservableObject {
         tell { [self] in
             await pause(0.8)   // VoiceOver reads the new screen first
             if trainer != nil { sounds.play("crowd", volume: 0.6) }
+            if new == .quietMan { await pause(min(sounds.play("giggle"), 1.5)) }
             if let intro { await say(intro) }
             await play(b.opening())
             await say(b.turnCall)
@@ -868,7 +940,7 @@ final class GameModel: ObservableObject {
         let points = "\(m.skillPoints) skill \(m.skillPoints == 1 ? "point" : "points")"
         if outcome == .won {
             sounds.play(.win)
-            if b.isBoss || b.trainer != nil { sounds.play("crowd") }
+            if venue == .quietMan { sounds.play("jar_break") } else if b.isBoss || b.trainer != nil { sounds.play("crowd") }
             await pause(1.5)
             await moment("level_up", "You won! \(m.name) is now level \(m.level) and has \(points).")
         } else {
@@ -880,6 +952,7 @@ final class GameModel: ObservableObject {
             } else {
                 await say("\(m.name) lost this one. Lose again and you'll learn something from it.")
             }
+            if venue == .quietMan { await moment("jar_close", longest: 3, "Something is wrong.") }
         }
         if outcome == .won, let trainer = b.trainer { await say("\(trainer.name): \(trainer.goodbye)") }
         if report.evolved {

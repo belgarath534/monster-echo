@@ -43,10 +43,16 @@ public struct SaveGame: Codable, Equatable, Sendable {
     /// Monsters swapped with Tobin.
     private(set) var swaps = 0
 
+    /// Times you've beaten the man with no echo.
+    public private(set) var quietWins = 0
+    /// Fights left with the shrine's blessing, and the day you got it.
+    public private(set) var blessedLeft = 0
+    private(set) var blessedDay = ""
+
     private var seen: [String] = []
     private var owned: [String] = []
 
-    private var questDay = ""
+    private(set) var questDay = ""
     public private(set) var quests: [Quest] = []
 
     /// Good things that just happened, waiting to be told. Not saved.
@@ -73,7 +79,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
 
     private enum Keys: String, CodingKey {
         case version, monsters, active, eggs, nest, wins, losses, lossStreak, placeWins, bossesBeaten
-        case coins, orbs, potions, echoStones, floor, deepest, trips, seen, owned, questDay, quests, bag, chimeLeft, jars, sinceMerchant, rank, arenaSeed, helped, swaps
+        case coins, orbs, potions, echoStones, floor, deepest, trips, seen, owned, questDay, quests, bag, chimeLeft, jars, sinceMerchant, rank, arenaSeed, helped, swaps, quietWins, blessedLeft, blessedDay
         case monster, egg   // older versions
     }
 
@@ -103,6 +109,9 @@ public struct SaveGame: Codable, Equatable, Sendable {
         arenaSeed = try get(.arenaSeed, or: arenaSeed)
         helped = try get(.helped, or: [:])
         swaps = try get(.swaps, or: 0)
+        quietWins = try get(.quietWins, or: 0)
+        blessedLeft = try get(.blessedLeft, or: 0)
+        blessedDay = try get(.blessedDay, or: "")
         floor = max(1, try get(.floor, or: 1))
         deepest = try get(.deepest, or: 0)
         trips = try get(.trips, or: 0)
@@ -153,6 +162,9 @@ public struct SaveGame: Codable, Equatable, Sendable {
         try c.encode(arenaSeed, forKey: .arenaSeed)
         try c.encode(helped, forKey: .helped)
         try c.encode(swaps, forKey: .swaps)
+        try c.encode(quietWins, forKey: .quietWins)
+        try c.encode(blessedLeft, forKey: .blessedLeft)
+        try c.encode(blessedDay, forKey: .blessedDay)
         try c.encode(floor, forKey: .floor)
         try c.encode(deepest, forKey: .deepest)
         try c.encode(trips, forKey: .trips)
@@ -210,12 +222,13 @@ public struct SaveGame: Codable, Equatable, Sendable {
 
     // MARK: Breeding
 
-    public enum BreedProblem: Error, Equatable, Sendable { case nestFull, needsTwo, sameSex }
+    public enum BreedProblem: Error, Equatable, Sendable { case nestFull, needsTwo, sameSex, silent }
 
     /// Why these two can't have a baby, or nil if they can.
     public func breedProblem(_ a: Int, _ b: Int) -> BreedProblem? {
         if nest != nil { return .nestFull }
         guard a != b, monsters.indices.contains(a), monsters.indices.contains(b) else { return .needsTwo }
+        if monsters[a].isSilent || monsters[b].isSilent { return .silent }
         return monsters[a].sex == monsters[b].sex ? .sameSex : nil
     }
 
@@ -284,6 +297,13 @@ public struct SaveGame: Codable, Equatable, Sendable {
     mutating func earn(coins c: Int = 0, orbs o: Int = 0) {
         coins += c
         orbs += o
+    }
+
+    mutating func giveBackEcho(_ index: Int) { monsters[index].isSilent = false }
+
+    mutating func bless() {
+        blessedDay = questDay
+        blessedLeft = Self.blessedFights
     }
 
     mutating func teach(_ special: Special) {
@@ -391,6 +411,9 @@ public struct SaveGame: Codable, Equatable, Sendable {
 
     // MARK: The dungeon
 
+    /// What you notice when a dungeon boss is ahead.
+    public var bossLine: String { Guardian.at(floor: floor).line }
+
     public static func isBossFloor(_ floor: Int) -> Bool { floor % 10 == 0 }
 
     /// Each Echo Stone trip pays half as much again.
@@ -401,10 +424,16 @@ public struct SaveGame: Codable, Equatable, Sendable {
         let kinds = Species.allCases.filter { !$0.isHybrid || floor >= 20 }
         let species = kinds.randomElement(using: &rng)!
         // Climbs faster than you gain levels, so sooner or later you hit a wall and have to get stronger.
-        let level = floor * 5 / 4 + (boss ? 2 : 0)
-        return Monster(name: boss ? "Guardian \(species.name)" : "", species: species, level: level,
+        let level = floor * 5 / 4 + (boss ? 1 : 0)
+        if boss {
+            let g = Guardian.at(floor: floor)
+            var m = Monster(name: g.name, species: g.species, level: level).trained(level - 1).geared(floor / 12)
+            m.special = g.special
+            return m
+        }
+        return Monster(species: species, level: level,
                        sex: Monster.Sex.allCases.randomElement(using: &rng)!,
-                       isRare: !boss && Int.random(in: 0..<Self.rareOdds, using: &rng) == 0).trained(level - 1).geared(floor / 12)
+                       isRare: Int.random(in: 0..<Self.rareOdds, using: &rng) == 0).trained(level - 1).geared(floor / 12)
     }
 
     public mutating func useEchoStone() -> Bool {
@@ -530,6 +559,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
     public mutating func record(_ outcome: Battle.Outcome, in venue: Venue, foe: Monster, spottedRare: Bool = false) -> Report {
         guard monsters.indices.contains(active) else { return Report() }
         let before = monsters[active].stage
+        if blessedLeft > 0 { blessedLeft -= 1 }
         var report = Report()
         if outcome == .won {
             wins += 1
@@ -546,6 +576,11 @@ public struct SaveGame: Codable, Equatable, Sendable {
         }
         if report.leveled { monsters[active].levelUp() }
         report.evolved = monsters[active].stage != before
+        if venue == .quietMan && outcome == .lost && !monsters[active].isSilent {
+            monsters[active].isSilent = true
+            news.append("He opens a jar. \(monsters[active].name) opens its mouth, and nothing comes out. He has its echo. "
+                + "Beat him to get it back, or sing for it at the shrine.")
+        }
         guard outcome == .won else { return report }
 
         let boss: Bool
@@ -578,6 +613,20 @@ public struct SaveGame: Codable, Equatable, Sendable {
             floor = max(floor, cleared + 1)
             if cleared > deepest { deepest = cleared }
             progress(.floor)
+        case .quietMan:
+            boss = true
+            pay += 100
+            foundOrbs = 3 + quietWins
+            news.append(QuietMan.beaten[min(quietWins, QuietMan.beaten.count - 1)])
+            quietWins += 1
+            for i in silentMonsters {
+                giveBackEcho(i)
+                news.append("\(monsters[i].name) has its echo back!")
+            }
+            if quietManIsGone {
+                eggs.append(Egg(Monster(species: Species.allCases.filter(\.isHybrid)[wins % 3], isRare: true)))
+                news.append("You pick up the last jar. It isn't a jar. It's an egg.")
+            }
         case .arena(let won):
             boss = Trainer.isChampion(won)
             pay = pay * 1.5 + (boss ? 50 : 0)

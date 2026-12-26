@@ -13,6 +13,10 @@ make batch-1/cry_electric_1 cry_voltgill
 make batch-1/cry_stone_1 cry_slagback
 make batch-1/cry_ghost_2 cry_mistwraith
 for kind in barkhound sparkit drizzlit reedsnapper cavecap ashwing; do make batch-6/$kind cry_$kind; done
+for kind in twigglet mossbear hootle pollenpuff cinderhare lanternmoth puddlefrog rainstag shellback glimmereel honkfin pikefang \
+  lilyghoul bogbeetle stormgull steamcrab magmole emberwyrm coalhog sootling crystalk rootgolem dripfang newtling gloomworm; do
+  make batch-9/$kind cry_$kind
+done
 # Hybrids sound like two monsters at once, at their own pitch.
 hybrid() {
   ffmpeg -v error -y -i "App/Sounds/cry_$1.wav" -i "App/Sounds/cry_$2.wav" -filter_complex \
@@ -25,6 +29,8 @@ hybrid sparkit thornling blazebloom 0.8 0.7
 for sound in coins anvil potion evolve; do make batch-6/$sound $sound; done
 for sound in sparkle chest chest_open wind merchant giggle; do make batch-7/$sound $sound; done
 make batch-8/knock knock
+make batch-9/jar_close jar_close
+make batch-9/jar_break jar_break
 make batch-1/attack_fire_1 attack_fire
 make batch-1/attack_water_1 attack_water
 make batch-1/attack_plant_1 attack_plant
@@ -36,7 +42,7 @@ make batch-4/level_up level_up
 make batch-4/crowd crowd
 make places/footsteps footsteps
 # Background loops: only the volume changes, so the end still meets the start.
-for loop in places/woods places/lake places/caves batch-6/rain batch-6/dungeon batch-8/town; do
+for loop in places/woods places/lake places/caves batch-6/rain batch-6/dungeon batch-8/town batch-9/shrine; do
   place=$(basename $loop)
   level=$(ffmpeg -hide_banner -i "sounds/$loop.mp3" -af volumedetect -f null - 2>&1 | sed -n 's/.*mean_volume: \(.*\) dB/\1/p')
   gain=$(awk "BEGIN { print -28 - ($level) }")

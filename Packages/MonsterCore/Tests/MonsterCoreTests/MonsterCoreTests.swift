@@ -353,6 +353,7 @@ final class MonsterCoreTests: XCTestCase {
         _ = save.takeNews()
         for f in 1...20 { save.record(.won, in: .place(.woods, boss: false), foe: m(.plant, 5)); save.record(.won, in: .dungeon(floor: f), foe: m(.plant, 5)) }
         var rng = SeededRandom(3)
+        for r in 1...2 { save.record(.won, in: .arena(rank: r), foe: m(.plant)) }
         for _ in 0..<6 { _ = save.openChest(in: .woods, using: &rng); _ = save.befriend(m(.plant), in: .woods, using: &rng) }
         save.keep(Egg(m(.water)))
         _ = save.hatch()
@@ -489,6 +490,132 @@ final class MonsterCoreTests: XCTestCase {
         let eggs = save.eggs.count
         _ = save.befriend(Monster(species: .sparkit, isRare: true), in: .woods, using: &rng)
         XCTAssertEqual(save.eggs.count, eggs + 1)
+    }
+
+    // MARK: Town and arena
+
+    func testNeighbors() {
+        var save = newGame(.fire)
+        for n in Neighbor.allCases {
+            XCTAssertFalse(n.chat.isEmpty)
+            XCTAssertFalse(save.canHelp(n))
+            XCTAssertNil(save.help(n))
+        }
+        for i in 0..<4 {
+            save.pickUp(.whisperLeaf); save.pickUp(.whisperLeaf)
+            let answer = save.help(.granny)!
+            XCTAssertEqual(answer.contains("quietly"), i < 3)
+        }
+        XCTAssertEqual(save.has(.whisperLeaf), 0)
+        XCTAssertEqual(save.has(.megaPotion), 4)
+        while let want = save.want(of: .tobin) {
+            guard case .monster(let s) = want else { return XCTFail("Tobin wants to see monsters") }
+            save.keep(Egg(Monster(species: s)))
+            _ = save.hatch()
+            XCTAssertNotNil(save.help(.tobin))
+        }
+        XCTAssertEqual(save.favors(for: .tobin), 5)
+        XCTAssertEqual(save.orbs, 5)
+    }
+
+    func testSpecialMoves() {
+        for special in Special.allCases {
+            var x = m(.fire, 10)
+            x.special = special
+            var b = Battle(mine: x, wild: m(.fire, 10), rng: SeededRandom(4))
+            _ = b.take(.strike)
+            let hp = b.myHP, wild = b.wildHP
+            let beats = b.take(.special)
+            XCTAssertLessThan(b.wildHP, wild)
+            XCTAssertEqual(b.myEnergy, 0)
+            switch special {
+            case .lullaby:
+                XCTAssertEqual(b.myHP, hp)
+                XCTAssertTrue(beats.contains { $0.text.contains("fast asleep") })
+            case .drain: XCTAssertTrue(beats.contains { $0.text.contains("health back") })
+            case .doubleEcho: XCTAssertTrue(beats.contains { $0.text.contains("hits again") })
+            case .thunderclap: XCTAssertTrue(beats.contains { $0.text.contains("no energy left") })
+            }
+            let now = b.wildHP
+            XCTAssertEqual(b.take(.special).count, 1, "Not enough energy costs no turn")
+            XCTAssertEqual(b.wildHP, now)
+            // Mixing it in helps, but it doesn't win by itself.
+            let won = (0..<600).filter { seed in
+                finish(Battle(mine: x, wild: m(.fire, 10), rng: SeededRandom(UInt64(seed)))) {
+                    $0.myEnergy >= Special.energy ? .special : $0.isCharged ? .strike : .block
+                }.outcome == .won
+            }.count
+            print("SPECIAL \(special): \(won / 6)% won")
+            XCTAssertGreaterThan(won, 400)
+        }
+        var plain = Battle(mine: m(.fire), wild: m(.fire))
+        XCTAssertTrue(plain.take(.special).isEmpty)
+    }
+
+    func testCoachTobinAndTheLockedHouse() throws {
+        var save = newGame(.fire)
+        XCTAssertFalse(save.learn(.drain))
+        save.earn(coins: 400)
+        XCTAssertTrue(save.learn(.drain))
+        XCTAssertFalse(save.learn(.drain), "It knows that already")
+        XCTAssertEqual(save.monster?.special, .drain)
+        XCTAssertEqual(try JSONDecoder().decode(SaveGame.self, from: JSONEncoder().encode(save)), save)
+
+        XCTAssertNil(save.swap(0), "Never your fighter")
+        save.keep(Egg(m(.water, 9)))
+        _ = save.hatch()
+        let offer = save.swapOffer(for: 1)
+        XCTAssertEqual(offer, save.swapOffer(for: 1))
+        XCTAssertEqual(offer?.level, 9)
+        XCTAssertEqual(save.swap(1), offer)
+        XCTAssertEqual(save.monsters.count, 2)
+        XCTAssertEqual(save.monsters[1], offer)
+
+        XCTAssertTrue(SaveGame.isLocked(.nobody, night: false))
+        XCTAssertFalse(SaveGame.isLocked(.nobody, night: true))
+        XCTAssertFalse(SaveGame.isLocked(.granny, night: false))
+    }
+
+    func testArena() {
+        var save = newGame(.fire)
+        XCTAssertEqual(save.challenger, save.challenger)
+        save.record(.lost, in: .arena(rank: 1), foe: save.challenger.monster)
+        XCTAssertEqual(save.rank, 1)
+        for r in 1...4 { save.record(.won, in: .arena(rank: r), foe: save.challenger.monster) }
+        XCTAssertEqual(save.orbs, 0)
+        save.record(.won, in: .arena(rank: 5), foe: save.challenger.monster)
+        XCTAssertEqual(save.rank, 6)
+        XCTAssertEqual(save.orbs, 2)
+    }
+
+    func testKevin() {
+        let kevin = Trainer.at(rank: Trainer.kevinRank, seed: 1)
+        var b = Battle(mine: m(.water, 3), trainer: kevin, isChampion: false, rng: SeededRandom(1))
+        XCTAssertTrue(b.opening()[0].text.contains("level 5 billion"))
+        XCTAssertTrue(b.callRare().isEmpty)
+        XCTAssertEqual(finish(b, Robot.move).outcome, .won)
+    }
+
+    /// Climbing the arena with one monster: never stuck, not a walkover either.
+    func testTheArenaCanBeClimbed() {
+        for e in Element.allCases {
+            var fights = 0, lost = 0
+            for seed in 0..<40 {
+                var rng = SeededRandom(UInt64(seed)), save = newGame(e)
+                while save.rank <= 30 && fights < 40 * 300 {
+                    spend(&save, &rng)
+                    let foe = Trainer.at(rank: save.rank, seed: UInt64(seed)), champion = Trainer.isChampion(save.rank)
+                    let b = finish(Battle(mine: save.monster!, trainer: foe, isChampion: champion, rng: SeededRandom(rng.next())), Robot.move)
+                    if b.outcome == .lost { lost += 1 }
+                    save.record(b.outcome!, in: .arena(rank: save.rank), foe: foe.monster)
+                    fights += 1
+                }
+                XCTAssertGreaterThan(save.rank, 30)
+            }
+            print("ARENA \(e): \(fights / 40) fights to rank 30, \(Double(lost) / 40) lost")
+            XCTAssertGreaterThan(lost, 40 * 4)
+            XCTAssertLessThan(lost, 40 * 30)
+        }
     }
 
     // MARK: Saving

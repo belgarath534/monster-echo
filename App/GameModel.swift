@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class GameModel: ObservableObject {
     enum Screen {
-        case title, egg, naming, home, monsters, skills, place, dungeon, town, shop, smith, nest, quests, book, bag, meeting, echo, merchant, battle, result
+        case title, egg, naming, home, monsters, skills, place, dungeon, town, shop, smith, nest, quests, book, bag, meeting, echo, merchant, houses, house, arena, battle, result
     }
 
     @Published private(set) var screen = Screen.title
@@ -21,6 +21,10 @@ final class GameModel: ObservableObject {
     @Published private(set) var weather = Weather()
     /// Auto battle: your monster picks its own moves.
     @Published private(set) var auto = false
+    /// Whose house you're in.
+    @Published private(set) var visiting: Neighbor?
+    /// The monster you're about to swap with Tobin.
+    @Published private(set) var swapping: Int?
     /// The first parent picked in the nest.
     @Published private(set) var parent: Int?
     /// What's to the left, ahead and to the right.
@@ -159,6 +163,7 @@ final class GameModel: ObservableObject {
     func goBack() {
         auto = false
         if case .dungeon = venue { return goToDungeon() }
+        if case .arena = venue { return goToArena() }
         guard let place else { return goHome() }
         settle()
         line = ""
@@ -178,6 +183,10 @@ final class GameModel: ObservableObject {
     /// One of the plain screens, reached from home or town.
     func open(_ new: Screen) {
         settle()
+        visiting = nil
+        swapping = nil
+        let inTown: [Screen] = [.town, .shop, .smith, .nest, .houses]
+        sounds.ambience(inTown.contains(new) ? ["town"] : [])
         parent = nil
         line = ""
         screen = new
@@ -318,12 +327,117 @@ final class GameModel: ObservableObject {
         }
     }
 
+    // MARK: Houses
+
+    var isNight: Bool {
+        let hour = Calendar.current.component(.hour, from: Date())
+        return hour >= 20 || hour < 6
+    }
+
+    func visit(_ n: Neighbor) {
+        settle()
+        if SaveGame.isLocked(n, night: isNight) {
+            tell { [self] in await moment("knock", longest: 1.2, "Locked. Nobody answers. But something inside knocks back. Maybe at night.") }
+            return
+        }
+        visiting = n
+        swapping = nil
+        line = ""
+        screen = .house
+        sounds.ambience(n == .nobody ? [] : ["town"])
+        tell { [self] in
+            await pause(0.8)
+            await moment("knock", longest: 4, n.inside)
+            if let want = save.want(of: n) { await say(Self.ask(want)) }
+        }
+    }
+
+    static func ask(_ want: Neighbor.Want) -> String {
+        switch want {
+        case .loot(let l, let count): return "\"Could you find me \(count) of these? \(l.name). I'll make it worth your while.\""
+        case .monster(let s): return "\"Can you show me a real \(s.name)? Pleeease? I just want to look!\""
+        }
+    }
+
+    func chat() {
+        guard let n = visiting else { return }
+        tell { [self] in await say(n.chat.randomElement()!) }
+    }
+
+    func helpNeighbor() {
+        guard let n = visiting else { return }
+        guard let answer = save.help(n) else {
+            if let want = save.want(of: n) { tell { [self] in await say("Not yet. " + Self.ask(want)) } }
+            return
+        }
+        store()
+        tell { [self] in
+            await moment("sparkle", longest: 1, answer)
+            await sayNews()
+            store()
+        }
+    }
+
+    func learn(_ special: Special) {
+        guard save.learn(special), let m = save.monster else {
+            let text = save.monster?.special == special ? "\"It knows that one already.\"" : "\"Lessons are \(Special.price) coins. My knees aren't free.\""
+            tell { [self] in await say(text) }
+            return
+        }
+        store()
+        tell { [self] in await moment("level_up", longest: 1, "\(m.name) learned \(special.name)! \(special.about) It uses \(Special.energy) energy.") }
+    }
+
+    /// The first tap asks, the second one swaps.
+    func offerSwap(_ index: Int) {
+        guard let offer = save.swapOffer(for: index), save.canSwap(index) else { return }
+        let mine = save.monsters[index]
+        guard swapping == index else {
+            swapping = index
+            tell { [self] in
+                await cry(offer, longest: 2, "\"My \(offer.kind), level \(offer.level), for your \(mine.name)?\" It's for good. Tap \(mine.name) again to swap.")
+            }
+            return
+        }
+        swapping = nil
+        guard let new = save.swap(index) else { return }
+        store()
+        tell { [self] in await cry(new, longest: 2, "\"Deal! I'll take good care of \(mine.name)!\" The \(new.species.name) is yours now.") }
+    }
+
+    // MARK: Arena
+
+    func goToArena() {
+        settle()
+        auto = false
+        place = nil
+        venue = .arena(rank: save.rank)
+        line = ""
+        screen = .arena
+        sounds.play(.explore)
+        sounds.ambience(["town"])
+        let next = save.challenger
+        tell { [self] in
+            await pause(1)
+            await say("\(next.name) is waiting for you. \(next.hello)")
+        }
+    }
+
+    func leaveArena() {
+        venue = nil
+        open(.town)
+    }
+
+    func fightChallenger() {
+        guard screen == .arena else { return }
+        fight(save.challenger.monster, in: .arena(rank: save.rank))
+    }
+
     // MARK: Places
 
     func go(to new: Place) {
         guard save.isOpen(new) else { return }
-        let hour = Calendar.current.component(.hour, from: Date())
-        weather = Weather(night: hour >= 20 || hour < 6, rain: new.hasRain && Int.random(in: 0..<10) < 3)
+        weather = Weather(night: isNight, rain: new.hasRain && Int.random(in: 0..<10) < 3)
         venue = nil
         place = new
         goBack()
@@ -631,17 +745,22 @@ final class GameModel: ObservableObject {
         guard let mine = save.monster else { return }
         var boss = false
         var intro: String?
+        var trainer: Trainer?
         switch new {
         case .place(_, let isBoss): boss = isBoss
         case .dungeon(let floor):
             boss = SaveGame.isBossFloor(floor)
             intro = boss ? "Floor \(floor). A boss!" : "Floor \(floor)."
+        case .arena(let rank):
+            boss = Trainer.isChampion(rank)
+            trainer = save.challenger
+            intro = boss ? "Welcome to the arena! Tonight, a champion!" : "Welcome to the arena!"
         }
         if boss { auto = false }   // bosses are yours
         venue = new
         save.meet(wild)
         store()
-        let b = Battle(mine: mine, wild: wild, isBoss: boss)
+        let b = trainer.map { Battle(mine: mine, trainer: $0, isChampion: boss) } ?? Battle(mine: mine, wild: wild, isBoss: boss)
         battle = b
         myHP = b.myHP
         wildHP = b.wildHP
@@ -651,6 +770,7 @@ final class GameModel: ObservableObject {
         sounds.play(boss ? .boss : .arena)
         tell { [self] in
             await pause(0.8)   // VoiceOver reads the new screen first
+            if trainer != nil { sounds.play("crowd", volume: 0.6) }
             if let intro { await say(intro) }
             await play(b.opening())
             await say(b.turnCall)
@@ -748,7 +868,7 @@ final class GameModel: ObservableObject {
         let points = "\(m.skillPoints) skill \(m.skillPoints == 1 ? "point" : "points")"
         if outcome == .won {
             sounds.play(.win)
-            if b.isBoss { sounds.play("crowd") }
+            if b.isBoss || b.trainer != nil { sounds.play("crowd") }
             await pause(1.5)
             await moment("level_up", "You won! \(m.name) is now level \(m.level) and has \(points).")
         } else {
@@ -761,6 +881,7 @@ final class GameModel: ObservableObject {
                 await say("\(m.name) lost this one. Lose again and you'll learn something from it.")
             }
         }
+        if outcome == .won, let trainer = b.trainer { await say("\(trainer.name): \(trainer.goodbye)") }
         if report.evolved {
             await evolve(m)
         }

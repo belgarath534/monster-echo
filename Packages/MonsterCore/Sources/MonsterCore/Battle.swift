@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Move: String, CaseIterable, Codable, Sendable {
-    case strike, power, second, block
+    case strike, power, second, block, special
 }
 
 public enum Side: String, Codable, Sendable {
@@ -36,8 +36,9 @@ public struct Battle: Sendable {
         var blocking = false
         /// Blocked last turn: the next attack is stronger.
         var charged = false
-        /// Lost in smoke: misses its next turn.
+        /// Asleep or lost in smoke: misses its next turn.
         var dazed = false
+        var asleep = false
         init(_ m: Monster) { monster = m; hp = m.maxHP }
     }
 
@@ -55,14 +56,21 @@ public struct Battle: Sendable {
     public private(set) var outcome: Outcome?
     /// A place's boss: has its own name and isn't "the wild" anything.
     public let isBoss: Bool
+    /// The other monster belongs to somebody in the arena.
+    public let trainer: Trainer?
     /// You noticed that the wild monster is a rare one.
     public private(set) var spottedRare = false
     public private(set) var hasGuessedRare = false
 
-    public init(mine: Monster, wild: Monster, isBoss: Bool = false, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
+    public init(mine: Monster, trainer: Trainer, isChampion: Bool, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
+        self.init(mine: mine, wild: trainer.monster, isBoss: isChampion, trainer: trainer, rng: rng)
+    }
+
+    public init(mine: Monster, wild: Monster, isBoss: Bool = false, trainer: Trainer? = nil, rng: any RandomNumberGenerator & Sendable = SystemRandomNumberGenerator()) {
         self.mine = Fighter(mine)
         self.wild = Fighter(wild)
         self.isBoss = isBoss
+        self.trainer = trainer
         self.rng = AnyRandom(rng)
     }
 
@@ -73,7 +81,10 @@ public struct Battle: Sendable {
     public var myEnergy: Int { mine.energy }
     public var isCharged: Bool { mine.charged }
     /// "Wild Brinkle", or just the boss's name.
-    public var wildTitle: String { isBoss ? wild.monster.name : "Wild \(wild.monster.name)" }
+    public var wildTitle: String {
+        if let trainer { return "\(trainer.name)'s \(wild.monster.name)" }
+        return isBoss ? wild.monster.name : "Wild \(wild.monster.name)"
+    }
 
     public var status: String {
         "\(mine.monster.name): \(mine.hp) of \(mine.monster.maxHP) health, \(mine.energy) energy. "
@@ -81,13 +92,14 @@ public struct Battle: Sendable {
     }
 
     /// Said whenever it's your turn, so you always know how both are doing.
-    public var turnCall: String { "Your turn. \(mine.monster.name) \(mine.hp), \(isBoss ? "boss" : "wild") \(wild.hp)." }
+    public var turnCall: String { "Your turn. \(mine.monster.name) \(mine.hp), \(trainer != nil ? wild.monster.name : isBoss ? "boss" : "wild") \(wild.hp)." }
 
     public func opening() -> [Beat] {
-        let kind = "\(wild.monster.element.rawValue) monster, level \(wild.monster.level)."
+        let kind = "\(wild.monster.element.rawValue) monster, level \(trainer?.claim ?? String(wild.monster.level))."
+        let entrance = trainer.map { "\($0.name) sends out \(wild.monster.name)! It's a \(kind)" }
         return [
             beat(.cry(wild.monster), .wild,
-                 isBoss ? "\(wild.monster.name) is here! The boss is a \(kind)" : "A wild \(wild.monster.name)! It's a \(kind)"),
+                 entrance ?? (isBoss ? "\(wild.monster.name) is here! The boss is a \(kind)" : "A wild \(wild.monster.name)! It's a \(kind)")),
             beat(.cry(mine.monster), .mine, "Go, \(mine.monster.name)!"),
         ]
     }
@@ -96,6 +108,12 @@ public struct Battle: Sendable {
     public mutating func take(_ move: Move) -> [Beat] {
         guard outcome == nil else { return [] }
         if move == .second && mine.monster.second == nil { return [] }
+        if move == .special {
+            guard let special = mine.monster.special else { return [] }
+            if mine.energy < Special.energy {
+                return [beat(nil, nil, "\(special.name) needs \(Special.energy) energy. You have \(mine.energy).")]
+            }
+        }
         if (move == .power || move == .second) && mine.energy == 0 {
             return [beat(nil, nil, "No energy left. Strike, or block to get some back.")]
         }
@@ -137,7 +155,7 @@ public struct Battle: Sendable {
 
     /// You say the wild monster is a rare one. You get one guess, and a wrong one lets it attack.
     public mutating func callRare() -> [Beat] {
-        guard outcome == nil, !hasGuessedRare else { return [] }
+        guard outcome == nil, trainer == nil, !hasGuessedRare else { return [] }
         hasGuessedRare = true
         if wild.monster.isRare {
             spottedRare = true
@@ -154,7 +172,7 @@ public struct Battle: Sendable {
     }
 
     private func title(_ side: Side) -> String {
-        side == .mine ? mine.monster.name : isBoss ? wild.monster.name : "The wild \(wild.monster.name)"
+        side == .mine ? mine.monster.name : isBoss || trainer != nil ? wildTitle : "The wild \(wild.monster.name)"
     }
 
     private func beat(_ sound: Sound?, _ side: Side?, _ text: String) -> Beat {
@@ -165,7 +183,9 @@ public struct Battle: Sendable {
         let me = self[side].monster
         if self[side].dazed {
             self[side].dazed = false
-            return [beat(nil, side, "\(title(side)) swings at the smoke and misses.")]
+            let asleep = self[side].asleep
+            self[side].asleep = false
+            return [beat(nil, side, asleep ? "\(title(side)) is fast asleep." : "\(title(side)) swings at the smoke and misses.")]
         }
         self[side].blocking = false      // a block lasts until your next turn
         switch move {
@@ -176,6 +196,10 @@ public struct Battle: Sendable {
             return [beat(nil, side, "\(title(side)) blocks and charges up.")]
         case .strike:
             return attack(from: side, power: 10, multiplier: 1, sound: .hit, name: "strikes")
+        case .special:
+            guard let special = me.special else { return [] }
+            self[side].energy -= Special.energy
+            return perform(special, by: side)
         case .power, .second:
             let element = move == .second ? me.second ?? me.element : me.element
             self[side].energy -= 1
@@ -183,6 +207,30 @@ public struct Battle: Sendable {
                           multiplier: element.multiplier(against: self[side.other].monster.element),
                           sound: .attack(element), name: "uses \(element.powerMoveName)")
         }
+    }
+
+    private mutating func perform(_ special: Special, by side: Side) -> [Beat] {
+        let target = side.other, charged = self[side].charged, before = self[target].hp
+        if special == .thunderclap { self[target].blocking = false }
+        var beats = attack(from: side, power: special.power, multiplier: 1, sound: .attack(self[side].monster.element), name: "uses \(special.name)")
+        guard self[target].hp > 0 || special == .drain else { return beats }
+        switch special {
+        case .lullaby:
+            self[target].dazed = true
+            self[target].asleep = true
+            beats.append(beat(nil, target, "\(title(target)) falls asleep."))
+        case .drain:
+            let healed = min(self[side].monster.maxHP - self[side].hp, (before - self[target].hp) / 2)
+            self[side].hp += healed
+            if healed > 0 { beats.insert(beat(nil, side, "\(title(side)) gets \(healed) health back."), at: 1) }
+        case .doubleEcho:
+            self[side].charged = charged
+            beats += attack(from: side, power: special.power, multiplier: 1, sound: .hit, name: "echoes, and hits again")
+        case .thunderclap:
+            self[target].energy = 0
+            beats.append(beat(nil, target, "\(title(target)) has no energy left."))
+        }
+        return beats
     }
 
     private mutating func attack(from side: Side, power: Double, multiplier: Double, sound: Sound, name: String) -> [Beat] {
@@ -254,6 +302,7 @@ public enum Robot {
             if let second = b.myMonster.second,
                second.multiplier(against: foe) > b.myMonster.element.multiplier(against: foe) { best = .second }
         }
+        if best != .strike && b.myEnergy >= Special.energy && b.myMonster.special != nil { best = .special }
         return b.isCharged || b.myEnergy == Battle.maxEnergy || b.wildHP <= 8 ? best : .block
     }
 }

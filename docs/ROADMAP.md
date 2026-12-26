@@ -11,13 +11,17 @@ daily quests, 12 more kinds of monster, evolving and breeding.
 
 From testing 0.6: it was battle, upgrade, battle, upgrade. Now there's walking, finding items, chests and befriending. 0.7.1 adds the strange merchant.
 
+## 0.8: the town (built)
+
+Houses with neighbors who want things and know secrets, special moves, monster swaps, a house that's locked until night, and
+an arena against made-up trainers. Later the same arena is where you fight real friends.
+
 ## Next: more foundation, before online
 
 - A story: who you are, why monsters echo, and what's at the bottom of the dungeon.
-  The strange merchant is the only thing that doesn't echo. Why?
+  The neighbors already hint at it: a man sold his echo, and nobody remembers his name. The ending isn't decided.
 - Hide and seek at night with something that stalks you, and fishing at the lake by listening for the splash.
-- Rivals and people to meet.
-- Teams of three, and a special move for each kind of monster.
+- Teams of three.
 - More places, monsters and items.
 - A tutorial and settings.
 

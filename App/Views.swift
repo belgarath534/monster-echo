@@ -26,6 +26,9 @@ struct RootView: View {
                 case .meeting: MeetingView()
                 case .echo: EchoView()
                 case .merchant: MerchantView()
+                case .houses: HousesView()
+                case .house: HouseView()
+                case .arena: ArenaView()
                 case .battle: BattleView()
                 case .result: ResultView()
                 }
@@ -142,7 +145,7 @@ struct HomeView: View {
             }
             BigButton(title: "The Dungeon, Floor \(game.save.floor)") { game.goToDungeon() }
             BigButton(title: "Bag", hint: "Things you've found.") { game.open(.bag) }
-            BigButton(title: "Town", hint: "The shop, the blacksmith and the nest.") { game.open(.town) }
+            BigButton(title: "Town", hint: "The arena, houses to visit, the shop, the blacksmith and the nest.") { game.open(.town) }
             BigButton(title: "Your Monsters, \(game.save.monsters.count)", hint: "Pick who fights.") { game.open(.monsters) }
             BigButton(title: "Upgrade Skills, \(count(m.skillPoints, "point"))", hint: "Make \(m.name) stronger.") { game.open(.skills) }
             BigButton(title: "Daily Quests, \(game.save.quests.filter(\.isDone).count) of \(game.save.quests.count) done") { game.open(.quests) }
@@ -230,10 +233,89 @@ struct TownView: View {
     var body: some View {
         Heading(text: "Town")
         Purse()
+        BigButton(title: "Arena, Rank \(game.save.rank)", hint: "Fight other trainers. Every fifth one is a champion.") { game.goToArena() }
+        BigButton(title: "Visit Houses", hint: "Meet the neighbors.") { game.open(.houses) }
         BigButton(title: "Shop", hint: "Potions, eggs, gear and Echo Stones, for coins.") { game.open(.shop) }
         BigButton(title: "Blacksmith", hint: "Upgrades gear and power moves, for orbs.") { game.open(.smith) }
         BigButton(title: "Nest", hint: "Two monsters can make an egg here.") { game.open(.nest) }
         BackButton(title: "Home") { game.goHome() }
+    }
+}
+
+struct HousesView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        Heading(text: "Houses")
+        ForEach(Neighbor.allCases, id: \.self) { n in
+            let locked = SaveGame.isLocked(n, night: game.isNight)
+            BigButton(title: n.house + (locked ? ", locked" : game.save.canHelp(n) ? ", you have what they want" : "")) { game.visit(n) }
+                .opacity(locked ? 0.5 : 1)
+        }
+        Line()
+        BackButton(title: "Town") { game.open(.town) }
+    }
+}
+
+struct HouseView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        if let n = game.visiting {
+            Heading(text: n.house)
+            Line()
+            BigButton(title: n == .nobody ? "Look Around" : "Talk to \(n.name)") { game.chat() }
+            if let want = game.save.want(of: n) {
+                BigButton(title: title(want), hint: game.save.canHelp(n) ? "" : "You don't have that yet.") { game.helpNeighbor() }
+                    .opacity(game.save.canHelp(n) ? 1 : 0.5)
+            }
+            if n == .vera { lessons }
+            if n == .tobin { swaps }
+            BackButton(title: "Leave") { game.open(.houses) }
+        }
+    }
+
+    private func title(_ want: Neighbor.Want) -> String {
+        switch want {
+        case .loot(let l, let n): return "Give \(n) of \(l.name), you have \(game.save.has(l))"
+        case .monster(let s): return "Show a \(s.name)"
+        }
+    }
+
+    @ViewBuilder private var lessons: some View {
+        if let m = game.save.monster {
+            Text("Special moves for \(m.name), \(Special.price) coins each. It can know one. Now: \(m.special?.name ?? "none").")
+                .font(.title3).multilineTextAlignment(.center)
+            Purse()
+            ForEach(Special.allCases, id: \.self) { s in
+                BigButton(title: "Learn \(s.name)", hint: s.about) { game.learn(s) }
+                    .opacity(game.save.coins >= Special.price && m.special != s ? 1 : 0.5)
+            }
+        }
+    }
+
+    @ViewBuilder private var swaps: some View {
+        let others = game.save.monsters.indices.filter(game.save.canSwap)
+        if let first = others.first, let offer = game.save.swapOffer(for: first) {
+            Text("\"Wanna swap? I have a \(offer.isRare ? "rare " : "")\(offer.species.name)!\" Your fighter stays with you.")
+                .font(.title3).multilineTextAlignment(.center)
+            ForEach(others, id: \.self) { i in
+                let m = game.save.monsters[i]
+                BigButton(title: game.swapping == i ? "Yes, swap \(m.name)" : "Swap \(m.name), level \(m.level) \(m.kind)") { game.offerSwap(i) }
+            }
+        }
+    }
+}
+
+struct ArenaView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        let next = game.save.challenger, m = next.monster
+        Heading(text: "Arena")
+        Text("You're rank \(game.save.rank).\(Trainer.isChampion(game.save.rank) ? " This one's a champion!" : "")").font(.title3)
+        Text("\(next.name) and \(m.name), level \(next.claim ?? String(m.level)) \(m.element.rawValue) monster.")
+            .font(.title3).multilineTextAlignment(.center)
+        Line()
+        BigButton(title: "Fight \(next.name)") { game.fightChallenger() }
+        BackButton(title: "Town") { game.leaveArena() }
     }
 }
 
@@ -418,6 +500,9 @@ struct BattleView: View {
                 BigButton(title: "\(second.powerMoveName), \(b.myEnergy) energy",
                           hint: "A strong attack learned from a parent. Uses 1 energy.") { game.choose(.second) }
             }
+            if let special = b.myMonster.special {
+                BigButton(title: "\(special.name), needs \(Special.energy) energy", hint: special.about) { game.choose(.special) }
+            }
             BigButton(title: "Block", hint: "Stops most of the next hit, gives you 1 energy, and makes your next attack much stronger.") { game.choose(.block) }
             if game.save.potions > 0 {
                 BigButton(title: "Potion, \(game.save.potions)", hint: "Gives back half of your health. Takes your turn.") { game.drinkPotion() }
@@ -428,7 +513,7 @@ struct BattleView: View {
             BigButton(title: "Auto Battle, \(game.auto ? "on" : "off")", hint: "Your monster picks its own moves until you turn this off.") { game.toggleAuto() }
             BigButton(title: "Status", hint: "Says how both monsters are doing.") { game.sayStatus() }
             BigButton(title: "Hear the Wild Cry Again", hint: "A rare monster's cry echoes.") { game.hearWild() }
-            if !b.isBoss && !b.hasGuessedRare {
+            if !b.isBoss && b.trainer == nil && !b.hasGuessedRare {
                 BigButton(title: "That's a Rare One!", hint: "If you're right, winning gets you its egg. If you're wrong, it attacks. You get one guess.") { game.callRare() }
             }
             BackButton(title: "Run Away") { game.goBack() }

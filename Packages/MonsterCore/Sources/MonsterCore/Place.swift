@@ -132,4 +132,5 @@ public enum Find: Equatable, Sendable {
 public enum Venue: Equatable, Sendable {
     case place(Place, boss: Bool)
     case dungeon(floor: Int)
+    case arena(rank: Int)
 }

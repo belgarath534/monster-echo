@@ -1,7 +1,7 @@
-0.7.1: a strange merchant now turns up at random while you walk. Listen for humming. He has two odd offers, and you can take one. He's the only thing out there that doesn't echo. Also, left, ahead and right now play one at a time, so they're easier to tell apart.
+0.8: a real town! Visit the houses: Granny Moss, Tobin, Coach Vera, Captain Reed and Old Ash all want something, and each of them knows a little about why monsters echo. Coach Vera teaches special moves. Tobin swaps monsters. The Empty House is locked. Until night.
 
-New in 0.7: less battling, more exploring! In a place, listen to what's on the left, ahead and on the right, then pick a way. Twinkling is an item, rattling is a locked chest, ticking is an egg, and wind is nothing much. Anything else is alive.
+And the arena: trainers with big mouths, and a champion every five ranks. Watch out for Kevin.
 
-When you meet a monster you can fight, sneak away, or befriend it: it sings a song of fire, water and plant sounds, and you echo it back. Chests open the same way. New items to find, use and sell, and a Bag. Friends count toward the boss, so you don't have to fight for everything.
+New in 0.7.1: a strange merchant you can meet while walking. Listen for humming.
 
-Tell me: can you hear which way is which? Are the songs too easy or too hard? Is it still too much battling?
+Tell me: who's your favorite neighbor? Is there enough to do besides battling now? Is anything cut off or not read?

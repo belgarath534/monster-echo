@@ -24,6 +24,7 @@ hybrid reedsnapper drizzlit bogmaw 0.85 0.75
 hybrid sparkit thornling blazebloom 0.8 0.7
 for sound in coins anvil potion evolve; do make batch-6/$sound $sound; done
 for sound in sparkle chest chest_open wind merchant giggle; do make batch-7/$sound $sound; done
+make batch-8/knock knock
 make batch-1/attack_fire_1 attack_fire
 make batch-1/attack_water_1 attack_water
 make batch-1/attack_plant_1 attack_plant
@@ -35,7 +36,7 @@ make batch-4/level_up level_up
 make batch-4/crowd crowd
 make places/footsteps footsteps
 # Background loops: only the volume changes, so the end still meets the start.
-for loop in places/woods places/lake places/caves batch-6/rain batch-6/dungeon; do
+for loop in places/woods places/lake places/caves batch-6/rain batch-6/dungeon batch-8/town; do
   place=$(basename $loop)
   level=$(ffmpeg -hide_banner -i "sounds/$loop.mp3" -af volumedetect -f null - 2>&1 | sed -n 's/.*mean_volume: \(.*\) dB/\1/p')
   gain=$(awk "BEGIN { print -28 - ($level) }")

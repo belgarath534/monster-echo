@@ -34,6 +34,15 @@ public struct SaveGame: Codable, Equatable, Sendable {
     public private(set) var deepest = 0
     public private(set) var trips = 0
 
+    /// The next arena rank to fight for.
+    public private(set) var rank = 1
+    /// Decides who's waiting in the arena.
+    private(set) var arenaSeed = UInt64.random(in: 0..<1_000_000)
+    /// How often you've helped each neighbor.
+    var helped: [String: Int] = [:]
+    /// Monsters swapped with Tobin.
+    private(set) var swaps = 0
+
     private var seen: [String] = []
     private var owned: [String] = []
 
@@ -64,7 +73,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
 
     private enum Keys: String, CodingKey {
         case version, monsters, active, eggs, nest, wins, losses, lossStreak, placeWins, bossesBeaten
-        case coins, orbs, potions, echoStones, floor, deepest, trips, seen, owned, questDay, quests, bag, chimeLeft, jars, sinceMerchant
+        case coins, orbs, potions, echoStones, floor, deepest, trips, seen, owned, questDay, quests, bag, chimeLeft, jars, sinceMerchant, rank, arenaSeed, helped, swaps
         case monster, egg   // older versions
     }
 
@@ -90,6 +99,10 @@ public struct SaveGame: Codable, Equatable, Sendable {
         chimeLeft = try get(.chimeLeft, or: 0)
         jars = try get(.jars, or: 0)
         sinceMerchant = try get(.sinceMerchant, or: 0)
+        rank = max(1, try get(.rank, or: 1))
+        arenaSeed = try get(.arenaSeed, or: arenaSeed)
+        helped = try get(.helped, or: [:])
+        swaps = try get(.swaps, or: 0)
         floor = max(1, try get(.floor, or: 1))
         deepest = try get(.deepest, or: 0)
         trips = try get(.trips, or: 0)
@@ -136,6 +149,10 @@ public struct SaveGame: Codable, Equatable, Sendable {
         try c.encode(chimeLeft, forKey: .chimeLeft)
         try c.encode(jars, forKey: .jars)
         try c.encode(sinceMerchant, forKey: .sinceMerchant)
+        try c.encode(rank, forKey: .rank)
+        try c.encode(arenaSeed, forKey: .arenaSeed)
+        try c.encode(helped, forKey: .helped)
+        try c.encode(swaps, forKey: .swaps)
         try c.encode(floor, forKey: .floor)
         try c.encode(deepest, forKey: .deepest)
         try c.encode(trips, forKey: .trips)
@@ -269,6 +286,17 @@ public struct SaveGame: Codable, Equatable, Sendable {
         orbs += o
     }
 
+    mutating func teach(_ special: Special) {
+        if monsters.indices.contains(active) { monsters[active].special = special }
+    }
+
+    mutating func trade(_ index: Int, for new: Monster) {
+        monsters[index] = new
+        swaps += 1
+        note(&owned, new.species)
+        note(&seen, new.species)
+    }
+
     mutating func loseLevel() {
         if monsters.indices.contains(active) { monsters[active].levelDown() }
     }
@@ -285,6 +313,10 @@ public struct SaveGame: Codable, Equatable, Sendable {
     public mutating func pickUp(_ loot: Loot) {
         bag[loot.rawValue, default: 0] += 1
         progress(.find)
+    }
+
+    mutating func drop(_ loot: Loot, _ count: Int) {
+        bag[loot.rawValue] = max(0, has(loot) - count)
     }
 
     /// Takes one out of the bag. Echo Candy and the Lucky Chime do their thing right away.
@@ -383,6 +415,10 @@ public struct SaveGame: Codable, Equatable, Sendable {
         return true
     }
 
+    // MARK: The arena
+
+    public var challenger: Trainer { Trainer.at(rank: rank, seed: arenaSeed) }
+
     // MARK: Town
 
     public enum Item: CaseIterable, Sendable {
@@ -464,7 +500,8 @@ public struct SaveGame: Codable, Equatable, Sendable {
         var rng = SeededRandom(day.utf8.reduce(1469598103934665603) { ($0 ^ UInt64($1)) &* 1099511628211 })
         let place = Place.allCases.filter(isOpen).randomElement(using: &rng)!
         let all = [Quest(.win, goal: 5), Quest(.winIn(place), goal: 3), Quest(.floor, goal: 3), Quest(.hatch, goal: 1), Quest(.earn, goal: 150),
-                   Quest(.find, goal: 6), Quest(.chest, goal: 2), Quest(.friend, goal: 2)]
+                   Quest(.find, goal: 6), Quest(.chest, goal: 2), Quest(.friend, goal: 2),
+                   Quest(.arena, goal: 2)]
         quests = Array(all.shuffled(using: &rng).prefix(3))
     }
 
@@ -541,6 +578,13 @@ public struct SaveGame: Codable, Equatable, Sendable {
             floor = max(floor, cleared + 1)
             if cleared > deepest { deepest = cleared }
             progress(.floor)
+        case .arena(let won):
+            boss = Trainer.isChampion(won)
+            pay = pay * 1.5 + (boss ? 50 : 0)
+            foundOrbs = boss ? 2 : 0
+            rank = max(rank, won + 1)
+            progress(.arena)
+            news.append("You're arena rank \(rank) now.\(boss ? " Champion! The whole arena is shouting your name." : "")")
         }
         let earned = Int(pay)
         coins += earned
@@ -567,7 +611,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
 }
 
 public struct Quest: Codable, Equatable, Sendable {
-    public enum Kind: Codable, Equatable, Sendable { case win, winIn(Place), floor, hatch, earn, find, chest, friend }
+    public enum Kind: Codable, Equatable, Sendable { case win, winIn(Place), floor, hatch, earn, find, chest, friend, arena }
 
     let kind: Kind
     public let goal: Int
@@ -590,6 +634,7 @@ public struct Quest: Codable, Equatable, Sendable {
         case .find: return "Find \(goal) items"
         case .chest: return "Open \(goal) chests"
         case .friend: return "Befriend \(goal) wild monsters"
+        case .arena: return "Win \(goal) arena fights"
         case .earn: return "Earn \(goal) coins from fights"
         }
     }

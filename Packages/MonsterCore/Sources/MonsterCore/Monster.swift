@@ -35,6 +35,8 @@ public struct Monster: Codable, Equatable, Sendable {
     public let second: Element?
     /// The other parent, heard in its cry.
     public let cryMix: Species?
+    /// Taught by Coach Vera.
+    public internal(set) var special: Special?
 
     public init(name: String = "", species: Species, level: Int = 1, sex: Sex = .female, isRare: Bool = false,
                 generation: Int = 0, second: Element? = nil, cryMix: Species? = nil) {
@@ -52,7 +54,7 @@ public struct Monster: Codable, Equatable, Sendable {
     // MARK: Loading, also from older versions
 
     private enum CodingKeys: String, CodingKey {
-        case name, species, level, sex, isRare, attackUps, healthUps, claws, armor, powerUps, generation, second, cryMix
+        case name, species, level, sex, isRare, attackUps, healthUps, claws, armor, powerUps, generation, second, cryMix, special
     }
     private enum OldKeys: String, CodingKey { case element }
 
@@ -76,6 +78,7 @@ public struct Monster: Codable, Equatable, Sendable {
         generation = try number(.generation)
         second = try c.decodeIfPresent(Element.self, forKey: .second)
         cryMix = try c.decodeIfPresent(Species.self, forKey: .cryMix)
+        special = try c.decodeIfPresent(Special.self, forKey: .special)
     }
 
     // MARK: How strong it is

@@ -17,7 +17,7 @@ final class SoundBoard {
     }
 
     private static let names = Species.allCases.map { "cry_\($0.rawValue)" } + Element.allCases.map { "attack_\($0.rawValue)" }
-        + ["egg", "egg_hatch", "hit", "faint", "level_up", "crowd", "footsteps", "coins", "anvil", "potion", "evolve"]
+        + ["egg", "egg_hatch", "hit", "faint", "level_up", "crowd", "footsteps", "coins", "anvil", "potion", "evolve", "sparkle", "chest", "chest_open", "wind"]
 
     private let engine = AVAudioEngine()
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
@@ -114,12 +114,12 @@ final class SoundBoard {
 
     /// A monster's cry. A baby's other parent answers inside it, and a rare one's cry echoes. Says how long it lasts.
     @discardableResult
-    func cry(_ m: Monster, pan: Float = 0, rate: Float) -> Double {
-        let length = play("cry_\(m.species.rawValue)", pan: pan, rate: rate)
-        if let mix = m.cryMix { later(0.25) { $0.play("cry_\(mix.rawValue)", pan: pan, rate: rate * 1.1, volume: 0.55) } }
+    func cry(_ m: Monster, pan: Float = 0, rate: Float, volume: Float = 1) -> Double {
+        let length = play("cry_\(m.species.rawValue)", pan: pan, rate: rate, volume: volume)
+        if let mix = m.cryMix { later(0.25) { $0.play("cry_\(mix.rawValue)", pan: pan, rate: rate * 1.1, volume: 0.55 * volume) } }
         if m.isRare {
-            later(0.4) { $0.play("cry_\(m.species.rawValue)", pan: pan, rate: rate * 1.12, volume: 0.6) }
-            later(0.8) { $0.play("cry_\(m.species.rawValue)", pan: pan, rate: rate * 1.25, volume: 0.35) }
+            later(0.4) { $0.play("cry_\(m.species.rawValue)", pan: pan, rate: rate * 1.12, volume: 0.6 * volume) }
+            later(0.8) { $0.play("cry_\(m.species.rawValue)", pan: pan, rate: rate * 1.25, volume: 0.35 * volume) }
         }
         return length + (m.isRare ? 0.8 : 0)
     }

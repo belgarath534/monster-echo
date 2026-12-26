@@ -22,6 +22,9 @@ struct RootView: View {
                 case .nest: NestView()
                 case .quests: QuestsView()
                 case .book: BookView()
+                case .bag: BagView()
+                case .meeting: MeetingView()
+                case .echo: EchoView()
                 case .battle: BattleView()
                 case .result: ResultView()
                 }
@@ -137,6 +140,7 @@ struct HomeView: View {
                 }
             }
             BigButton(title: "The Dungeon, Floor \(game.save.floor)") { game.goToDungeon() }
+            BigButton(title: "Bag", hint: "Things you've found.") { game.open(.bag) }
             BigButton(title: "Town", hint: "The shop, the blacksmith and the nest.") { game.open(.town) }
             BigButton(title: "Your Monsters, \(game.save.monsters.count)", hint: "Pick who fights.") { game.open(.monsters) }
             BigButton(title: "Upgrade Skills, \(count(m.skillPoints, "point"))", hint: "Make \(m.name) stronger.") { game.open(.skills) }
@@ -186,12 +190,17 @@ struct PlaceView: View {
             let left = Place.winsForBoss - game.save.wins(in: place)
             Heading(text: place.name)
             Line()
-            BigButton(title: "Explore") { game.explore() }
+            HStack {
+                BigButton(title: "Left") { game.walk(0) }
+                BigButton(title: "Ahead") { game.walk(1) }
+                BigButton(title: "Right") { game.walk(2) }
+            }
+            BigButton(title: "Listen Again", hint: "Twinkling is an item. Rattling is a chest. Ticking is an egg. Wind is nothing much. Anything else is alive.") { game.listen() }
             if game.save.bossIsReady(in: place) {
                 BigButton(title: "Fight \(place.boss.name)",
                           hint: "The boss. Level \(place.boss.level)\(game.save.hasBeatenBoss(place) ? ", already beaten." : ".")") { game.challengeBoss() }
             } else {
-                Text("Win \(count(left, "more fight")) here to meet the boss.")
+                Text("Win or befriend \(left) more here to meet the boss.")
             }
             BackButton(title: "Home") { game.goHome() }
         }
@@ -233,6 +242,7 @@ struct ShopView: View {
         let save = game.save, name = save.monster?.name ?? ""
         Heading(text: "Shop")
         Purse()
+        BigButton(title: "Sell What You Found, \(save.saleValue) coins", hint: "Leaves, pearls, stones and old coins.") { game.sellAll() }
         item(.potion, "Potion, you have \(save.potions)", "Gives back half of your health in a battle. Takes your turn.")
         item(.egg, "Mystery Egg", "One of the kinds you have the fewest of.")
         item(.claws, "Claws for \(name)", save.monster?.claws == 0 ? "More damage. The blacksmith can upgrade them." : "\(name) already has claws.")
@@ -330,6 +340,54 @@ struct BookView: View {
     }
 }
 
+struct BagView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        let save = game.save, found = Loot.allCases.filter { save.has($0) > 0 }
+        Heading(text: "Bag")
+        if save.potions > 0 { Text("Potion, \(save.potions). For battles.").font(.title3) }
+        if save.chimeLeft > 0 { Text("Lucky Chime ringing for \(count(save.chimeLeft, "more walk")).") }
+        if found.isEmpty { Text("Nothing you've found yet. Listen for twinkling when you explore.").multilineTextAlignment(.center) }
+        ForEach(found, id: \.self) { l in
+            if l.use == .anytime {
+                BigButton(title: "Use \(l.name), \(save.has(l))", hint: l.about) { game.use(l) }
+            } else {
+                Text("\(l.name), \(save.has(l)). \(l.about)").font(.title3).multilineTextAlignment(.center).padding(8)
+            }
+        }
+        BackButton(title: "Home") { game.goHome() }
+    }
+}
+
+struct MeetingView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        if let m = game.met {
+            Heading(text: "A Wild \(m.species.name)")
+            Text("Level \(m.level), \(m.element.rawValue).").font(.title3)
+            Line()
+            BigButton(title: "Befriend", hint: "It sings, and you echo its song. No fight, and it counts like a win. Get it wrong and it attacks.") { game.befriendMet() }
+            BigButton(title: "Fight") { game.fightMet() }
+            BigButton(title: "Sneak Away") { game.goBack() }
+            BigButton(title: "Hear It Again", hint: "A rare monster's cry echoes.") { game.hearMet() }
+        }
+    }
+}
+
+struct EchoView: View {
+    @EnvironmentObject var game: GameModel
+    var body: some View {
+        Heading(text: game.met == nil ? "The Lock's Song" : "Its Song")
+        Line()
+        if let song = game.song { Text("\(song.answered) of \(song.notes.count)").font(.title2) }
+        ForEach(Element.allCases, id: \.self) { e in
+            BigButton(title: e.rawValue.capitalized) { game.answer(e) }
+        }
+        BigButton(title: "Hear the Song Again", hint: "As often as you like. Your answer starts over.") { game.hearSong() }
+        BackButton(title: "Leave") { game.goBack() }
+    }
+}
+
 struct BattleView: View {
     @EnvironmentObject var game: GameModel
     var body: some View {
@@ -348,6 +406,9 @@ struct BattleView: View {
             BigButton(title: "Block", hint: "Stops most of the next hit, gives you 1 energy, and makes your next attack much stronger.") { game.choose(.block) }
             if game.save.potions > 0 {
                 BigButton(title: "Potion, \(game.save.potions)", hint: "Gives back half of your health. Takes your turn.") { game.drinkPotion() }
+            }
+            ForEach(Loot.allCases.filter { $0.use == .battle && game.save.has($0) > 0 }, id: \.self) { l in
+                BigButton(title: "\(l.name), \(game.save.has(l))", hint: l.about + " Doesn't take your turn.") { game.use(l) }
             }
             BigButton(title: "Auto Battle, \(game.auto ? "on" : "off")", hint: "Your monster picks its own moves until you turn this off.") { game.toggleAuto() }
             BigButton(title: "Status", hint: "Says how both monsters are doing.") { game.sayStatus() }

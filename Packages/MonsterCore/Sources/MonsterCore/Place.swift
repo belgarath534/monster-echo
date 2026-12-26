@@ -33,6 +33,8 @@ public enum Place: String, Codable, CaseIterable, Sendable {
     /// The boss is an evolved one of these.
     public var bossSpecies: Species { .first(of: element) }
     public var boss: Monster { Monster(name: "Elder \(bossSpecies.name)", species: bossSpecies, level: levels.upperBound) }
+    /// Songs get longer the further you go.
+    var songLength: Int { 3 + Place.allCases.firstIndex(of: self)! }
     public var hasRain: Bool { self != .caves }
 
     /// The kinds that are out right now.
@@ -120,6 +122,8 @@ public struct Egg: Codable, Equatable, Sendable {
 public enum Find: Equatable, Sendable {
     case wild(Monster)
     case egg(Egg)
+    case loot(Loot)
+    case chest
     case quiet(String)
 }
 

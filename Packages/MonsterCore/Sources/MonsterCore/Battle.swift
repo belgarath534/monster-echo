@@ -36,6 +36,8 @@ public struct Battle: Sendable {
         var blocking = false
         /// Blocked last turn: the next attack is stronger.
         var charged = false
+        /// Lost in smoke: misses its next turn.
+        var dazed = false
         init(_ m: Monster) { monster = m; hp = m.maxHP }
     }
 
@@ -103,6 +105,28 @@ public struct Battle: Sendable {
     }
 
     /// Gives back part of your health. Takes your turn.
+    /// Uses something you found. It doesn't take your turn. Empty if it's not for battles.
+    public mutating func use(_ loot: Loot) -> [Beat] {
+        guard outcome == nil else { return [] }
+        let name = mine.monster.name
+        switch loot {
+        case .energyBerry:
+            mine.energy = Self.maxEnergy
+            return [beat(.potion, .mine, "\(name) eats the Energy Berry. Full energy! Still your turn.")]
+        case .hotPepper:
+            mine.charged = true
+            return [beat(.potion, .mine, "\(name) eats the Hot Pepper. The next attack is charged! Still your turn.")]
+        case .smokePuff:
+            wild.dazed = true
+            return [beat(.potion, .wild, "Smoke everywhere! \(title(.wild)) can't see you. Still your turn.")]
+        case .megaPotion:
+            mine.hp = mine.monster.maxHP
+            return [beat(.potion, .mine, "\(name) drinks the Mega Potion. Full health! Still your turn.")]
+        default:
+            return []
+        }
+    }
+
     public mutating func drinkPotion() -> [Beat] {
         guard outcome == nil else { return [] }
         let healed = min(mine.monster.maxHP - mine.hp, mine.monster.maxHP * Self.potionPercent / 100)
@@ -139,6 +163,10 @@ public struct Battle: Sendable {
 
     private mutating func act(_ move: Move, by side: Side) -> [Beat] {
         let me = self[side].monster
+        if self[side].dazed {
+            self[side].dazed = false
+            return [beat(nil, side, "\(title(side)) swings at the smoke and misses.")]
+        }
         self[side].blocking = false      // a block lasts until your next turn
         switch move {
         case .block:

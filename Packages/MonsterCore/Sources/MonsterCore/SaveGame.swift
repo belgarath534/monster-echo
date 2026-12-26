@@ -20,6 +20,10 @@ public struct SaveGame: Codable, Equatable, Sendable {
     public private(set) var orbs = 0
     public private(set) var potions = 0
     public private(set) var echoStones = 0
+    private var bag: [String: Int] = [:]
+    /// Walks left with better odds of meeting a rare.
+    public private(set) var chimeLeft = 0
+    public static let chimeSteps = 15
 
     /// The next dungeon floor to beat, the deepest one beaten, and how many times an Echo Stone took you back.
     public private(set) var floor = 1
@@ -56,7 +60,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
 
     private enum Keys: String, CodingKey {
         case version, monsters, active, eggs, nest, wins, losses, lossStreak, placeWins, bossesBeaten
-        case coins, orbs, potions, echoStones, floor, deepest, trips, seen, owned, questDay, quests
+        case coins, orbs, potions, echoStones, floor, deepest, trips, seen, owned, questDay, quests, bag, chimeLeft
         case monster, egg   // older versions
     }
 
@@ -78,6 +82,8 @@ public struct SaveGame: Codable, Equatable, Sendable {
         orbs = try get(.orbs, or: 0)
         potions = try get(.potions, or: 0)
         echoStones = try get(.echoStones, or: 0)
+        bag = try get(.bag, or: [:])
+        chimeLeft = try get(.chimeLeft, or: 0)
         floor = max(1, try get(.floor, or: 1))
         deepest = try get(.deepest, or: 0)
         trips = try get(.trips, or: 0)
@@ -120,6 +126,8 @@ public struct SaveGame: Codable, Equatable, Sendable {
         try c.encode(orbs, forKey: .orbs)
         try c.encode(potions, forKey: .potions)
         try c.encode(echoStones, forKey: .echoStones)
+        try c.encode(bag, forKey: .bag)
+        try c.encode(chimeLeft, forKey: .chimeLeft)
         try c.encode(floor, forKey: .floor)
         try c.encode(deepest, forKey: .deepest)
         try c.encode(trips, forKey: .trips)
@@ -216,12 +224,86 @@ public struct SaveGame: Codable, Equatable, Sendable {
 
     public func explore<R: RandomNumberGenerator>(_ place: Place, weather: Weather = Weather(), using rng: inout R) -> Find {
         let roll = Double.random(in: 0..<1, using: &rng)
-        if roll < 0.15 { return .quiet(place.quietMoments.randomElement(using: &rng)!) }
+        if roll < 0.13 { return .quiet(place.quietMoments.randomElement(using: &rng)!) }
+        if roll < 0.40 { return .loot(.random(in: place, chest: false, using: &rng)) }
+        if roll < 0.52 { return .chest }
         // No eggs until you've won a fight.
-        if roll < 0.28 && wins > 0 {
+        if roll < 0.58 && wins > 0 {
             return .egg(newEgg(from: place.species(in: weather), level: place.levels.lowerBound, using: &rng))
         }
         return .wild(wild(in: place, weather: weather, using: &rng))
+    }
+
+    /// Three ways to go: left, ahead and right. There's always a monster and always something else.
+    public mutating func trail<R: RandomNumberGenerator>(_ place: Place, weather: Weather, using rng: inout R) -> [Find] {
+        func isWild(_ f: Find) -> Bool { if case .wild = f { return true } else { return false } }
+        var ways: [Find]
+        repeat {
+            ways = (0..<3).map { _ in explore(place, weather: weather, using: &rng) }
+        } while !ways.contains(where: isWild) || ways.allSatisfy(isWild)
+        if chimeLeft > 0 { chimeLeft -= 1 }
+        return ways
+    }
+
+    // MARK: Your bag
+
+    public func has(_ loot: Loot) -> Int { bag[loot.rawValue] ?? 0 }
+
+    public mutating func pickUp(_ loot: Loot) {
+        bag[loot.rawValue, default: 0] += 1
+        progress(.find)
+    }
+
+    /// Takes one out of the bag. Echo Candy and the Lucky Chime do their thing right away.
+    public mutating func use(_ loot: Loot) -> Bool {
+        guard has(loot) > 0, loot.use != .sell else { return false }
+        if loot == .echoCandy {
+            guard monsters.indices.contains(active) else { return false }
+            monsters[active].levelUp()
+        }
+        if loot == .luckyChime { chimeLeft += Self.chimeSteps }
+        bag[loot.rawValue]! -= 1
+        return true
+    }
+
+    public var saleValue: Int { Loot.allCases.reduce(0) { $0 + $1.price * has($1) } }
+
+    /// Sells everything that's only good for selling.
+    public mutating func sellAll() -> Int {
+        let value = saleValue
+        coins += value
+        for l in Loot.allCases where l.use == .sell { bag[l.rawValue] = nil }
+        return value
+    }
+
+    /// What was in the chest: coins and something good.
+    public mutating func openChest<R: RandomNumberGenerator>(in place: Place, using rng: inout R) -> (coins: Int, loot: Loot) {
+        let found = 15 + 10 * place.songLength + Int.random(in: 0..<15, using: &rng)
+        let loot = Loot.random(in: place, chest: true, using: &rng)
+        coins += found
+        pickUp(loot)
+        progress(.chest)
+        return (found, loot)
+    }
+
+    public func song<R: RandomNumberGenerator>(in place: Place, for wild: Monster? = nil, using rng: inout R) -> EchoSong {
+        EchoSong(length: place.songLength + (wild?.isRare == true ? 2 : 0), using: &rng)
+    }
+
+    /// You echoed its song. Counts like a win, without a fight: your monster learns too. A rare one always leaves an egg.
+    public mutating func befriend<R: RandomNumberGenerator>(_ wild: Monster, in place: Place, using rng: inout R) -> Report {
+        let report = record(.won, in: .place(place, boss: false), foe: wild, spottedRare: wild.isRare)
+        progress(.friend)
+        if wild.isRare { return report }
+        if Int.random(in: 0..<4, using: &rng) == 0 {
+            eggs.append(Egg(Monster(species: wild.species, level: place.levels.lowerBound, sex: wild.sex)))
+            news.append("\(wild.species.name) trusts you with an egg!")
+        } else {
+            let gift = Loot.random(in: place, chest: false, using: &rng)
+            pickUp(gift)
+            news.append("\(wild.species.name) gives you a present: \(gift.name)!")
+        }
+        return report
     }
 
     /// About as strong as your monster, as far as this place goes. Until your first win, never the type that beats yours.
@@ -239,7 +321,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
         if wins == 0 { while species.element.beats == mine { species = pick(&rng) } }
         let level = min(max(monster?.level ?? 1, place.levels.lowerBound), place.levels.upperBound)
         return Monster(species: species, level: level, sex: Monster.Sex.allCases.randomElement(using: &rng)!,
-                       isRare: Int.random(in: 0..<Self.rareOdds, using: &rng) == 0)
+                       isRare: Int.random(in: 0..<(chimeLeft > 0 ? 6 : Self.rareOdds), using: &rng) == 0)
     }
 
     // MARK: The dungeon
@@ -348,7 +430,8 @@ public struct SaveGame: Codable, Equatable, Sendable {
         questDay = day
         var rng = SeededRandom(day.utf8.reduce(1469598103934665603) { ($0 ^ UInt64($1)) &* 1099511628211 })
         let place = Place.allCases.filter(isOpen).randomElement(using: &rng)!
-        let all = [Quest(.win, goal: 5), Quest(.winIn(place), goal: 3), Quest(.floor, goal: 3), Quest(.hatch, goal: 1), Quest(.earn, goal: 150)]
+        let all = [Quest(.win, goal: 5), Quest(.winIn(place), goal: 3), Quest(.floor, goal: 3), Quest(.hatch, goal: 1), Quest(.earn, goal: 150),
+                   Quest(.find, goal: 6), Quest(.chest, goal: 2), Quest(.friend, goal: 2)]
         quests = Array(all.shuffled(using: &rng).prefix(3))
     }
 
@@ -451,7 +534,7 @@ public struct SaveGame: Codable, Equatable, Sendable {
 }
 
 public struct Quest: Codable, Equatable, Sendable {
-    public enum Kind: Codable, Equatable, Sendable { case win, winIn(Place), floor, hatch, earn }
+    public enum Kind: Codable, Equatable, Sendable { case win, winIn(Place), floor, hatch, earn, find, chest, friend }
 
     let kind: Kind
     public let goal: Int
@@ -471,6 +554,9 @@ public struct Quest: Codable, Equatable, Sendable {
         case .winIn(let place): return "Win \(goal) fights in \(place.name)"
         case .floor: return "Clear \(goal) dungeon floors"
         case .hatch: return "Hatch an egg"
+        case .find: return "Find \(goal) items"
+        case .chest: return "Open \(goal) chests"
+        case .friend: return "Befriend \(goal) wild monsters"
         case .earn: return "Earn \(goal) coins from fights"
         }
     }

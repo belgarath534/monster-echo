@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class GameModel: ObservableObject {
     enum Screen {
-        case title, egg, naming, home, monsters, skills, place, dungeon, town, shop, smith, nest, quests, book, battle, result
+        case title, egg, naming, home, monsters, skills, place, dungeon, town, shop, smith, nest, quests, book, bag, meeting, echo, battle, result
     }
 
     @Published private(set) var screen = Screen.title
@@ -23,10 +23,17 @@ final class GameModel: ObservableObject {
     @Published private(set) var auto = false
     /// The first parent picked in the nest.
     @Published private(set) var parent: Int?
+    /// What's to the left, ahead and to the right.
+    private var trail: [Find] = []
+    /// The wild monster in front of you, before you've decided what to do.
+    @Published private(set) var met: Monster?
+    @Published private(set) var song: EchoSong?
     private var venue: Venue?
     private var rng = SystemRandomNumberGenerator()
     /// Walking, until you know what you found. Talking can be interrupted, this can't.
     private var walking = false
+    /// A song is playing: wait until it's over to answer.
+    private var singing = false
 
     let sounds = SoundBoard()
     private let speaker = Speaker()
@@ -62,6 +69,7 @@ final class GameModel: ObservableObject {
         sounds.stopEffects()
         busy = true
         walking = false
+        singing = false
         story = Task {
             await steps()
             if !Task.isCancelled {
@@ -155,6 +163,14 @@ final class GameModel: ObservableObject {
         screen = .place
         sounds.play(.explore)
         sounds.ambience([place.rawValue] + (weather.rain ? ["rain"] : []))
+        met = nil
+        song = nil
+        trail = save.trail(place, weather: weather, using: &rng)
+        store()
+        tell { [self] in
+            await pause(1)
+            await hearTrail()
+        }
     }
 
     /// One of the plain screens, reached from home or town.
@@ -314,33 +330,228 @@ final class GameModel: ObservableObject {
         if weather.night { text += " It's night. Different monsters are out." }
         tell { [self] in
             await pause(1.2)
-            await say(text)
+            await say(text + " Listen for what's on the left, ahead and on the right, then pick a way.")
+            await hearTrail()
         }
     }
 
-    func explore() {
-        guard screen == .place, !walking, let place else { return }
-        let find = save.explore(place, weather: weather, using: &rng)
-        if case .egg(let egg) = find {
-            save.keep(egg)
-            store()
+    /// Plays what's to the left, ahead and to the right, in that order.
+    private func hearTrail() async {
+        guard screen == .place, trail.count == 3 else { return }
+        sounds.quietMusic = true
+        for (find, pan) in zip(trail, [Float(-0.95), 0, 0.95]) {
+            guard !Task.isCancelled else { return }
+            let length: Double
+            switch find {
+            case .wild(let m): length = sounds.cry(m, pan: pan, rate: 1, volume: 0.6)
+            case .loot: length = sounds.play("sparkle", pan: pan)
+            case .chest: length = sounds.play("chest", pan: pan)
+            case .egg: length = sounds.play("egg", pan: pan)
+            case .quiet: length = sounds.play("wind", pan: pan)
+            }
+            await pause(min(length, 1.8) + 0.25)
         }
+    }
+
+    func listen() {
+        guard screen == .place, !walking else { return }
+        tell { [self] in await hearTrail() }
+    }
+
+    /// 0 is left, 1 ahead, 2 right.
+    func walk(_ way: Int) {
+        guard screen == .place, !walking, let place, trail.indices.contains(way) else { return }
+        let find = trail[way]
+        trail = save.trail(place, weather: weather, using: &rng)
+        switch find {
+        case .egg(let egg): save.keep(egg)
+        case .loot(let loot): save.pickUp(loot)
+        default: break
+        }
+        store()
         tell { [self] in
             sounds.quietMusic = true
-            await pause(min(sounds.play("footsteps"), 2.5))
+            await pause(min(sounds.play("footsteps", pan: Float(way - 1) * 0.6), 2))
             switch find {
             case .quiet(let text):
-                if !Task.isCancelled { walking = false }
                 await say(text)
+                await walkOn()
+            case .loot(let loot):
+                await moment("sparkle", longest: 1, "You found: \(loot.name)! \(loot.about)")
+                await walkOn()
             case .egg:
                 await moment("egg", "You found an egg!")
                 if !Task.isCancelled { showEgg() }
+            case .chest:
+                await moment("chest", "A locked chest! The lock hums a song.")
+                if !Task.isCancelled { startSong(save.song(in: place, using: &rng)) }
             case .wild(let wild):
-                await say("Something's coming!")
-                if !Task.isCancelled { fight(wild, in: .place(place, boss: false)) }
+                if !Task.isCancelled { meet(wild) }
             }
         }
         walking = true
+    }
+
+    private func walkOn() async {
+        await sayNews()
+        store()
+        guard !Task.isCancelled else { return }
+        walking = false
+        await hearTrail()
+    }
+
+    // MARK: Meeting a wild monster
+
+    private func meet(_ wild: Monster) {
+        met = wild
+        save.meet(wild)
+        store()
+        line = ""
+        screen = .meeting
+        tell { [self] in
+            await pause(0.8)
+            sounds.quietMusic = true
+            await say("A wild \(wild.species.name), level \(wild.level). It's watching you.", after: min(sounds.cry(wild, rate: 1), 3))
+        }
+    }
+
+    func fightMet() {
+        guard screen == .meeting, let met, let place else { return }
+        fight(met, in: .place(place, boss: false))
+    }
+
+    func befriendMet() {
+        guard screen == .meeting, let met, let place else { return }
+        startSong(save.song(in: place, for: met, using: &rng))
+    }
+
+    func hearMet() {
+        guard let met else { return }
+        sounds.stopEffects()
+        sounds.cry(met, rate: 1)
+    }
+
+    // MARK: Echo songs
+
+    private func startSong(_ new: EchoSong) {
+        song = new
+        line = ""
+        screen = .echo
+        tell { [self] in
+            await pause(0.8)
+            await say(met == nil ? "Listen to the lock, then echo it back." : "It's singing to you. Listen, then echo it back.")
+            await playSong()
+        }
+        singing = true
+    }
+
+    private func playSong() async {
+        guard let song else { return }
+        sounds.quietMusic = true
+        await pause(0.3)
+        for note in song.notes {
+            guard !Task.isCancelled else { return }
+            sounds.play("attack_\(note.rawValue)")
+            await pause(1.1)
+        }
+        guard !Task.isCancelled else { return }
+        singing = false
+        await say("Your turn. \(song.notes.count) sounds.")
+    }
+
+    /// Hearing it again is always fine, and starts your answer over.
+    func hearSong() {
+        guard screen == .echo, !walking, let old = song else { return }
+        song = old.fromTheStart
+        tell { [self] in await playSong() }
+        singing = true
+    }
+
+    func answer(_ note: Element) {
+        guard screen == .echo, !singing, !walking, var now = song, let place else { return }
+        let result = now.answer(note)
+        song = now
+        guard result != .right else {
+            // Answering cuts off "your turn".
+            story?.cancel()
+            speaker.stop()
+            busy = false
+            sounds.stopEffects()
+            sounds.quietMusic = true
+            sounds.play("attack_\(note.rawValue)")
+            return
+        }
+        let wild = met
+        tell { [self] in
+            sounds.play("attack_\(note.rawValue)")
+            await pause(0.9)
+            if result == .finished, let wild {
+                await makeFriend(wild, in: place)
+            } else if result == .finished {
+                let found = save.openChest(in: place, using: &rng)
+                store()
+                await moment("chest_open", longest: 2.5, "It's open! \(found.coins) coins, and: \(found.loot.name)! \(found.loot.about)")
+                await sayNews()
+                store()
+                if !Task.isCancelled { goBack() }
+            } else if let wild {
+                await say("That's not its song. It attacks!")
+                if !Task.isCancelled { fight(wild, in: .place(place, boss: false)) }
+            } else {
+                await moment("chest", "Wrong sound. The lock snaps shut for good.")
+                if !Task.isCancelled { goBack() }
+            }
+        }
+        walking = true
+    }
+
+    private func makeFriend(_ wild: Monster, in place: Place) async {
+        let report = save.befriend(wild, in: place, using: &rng)
+        store()
+        sounds.quietMusic = true
+        await say("You sound just like it! The \(wild.kind) is your friend now.", after: min(sounds.cry(wild, rate: 1), 2.5))
+        guard let m = save.monster else { return }
+        await moment("level_up", longest: 1, "\(m.name) learned the song too, and is now level \(m.level).")
+        if report.evolved { await evolve(m) }
+        await sayNews()
+        store()
+        if !Task.isCancelled { goBack() }
+    }
+
+    private func evolve(_ m: Monster) async {
+        await moment("evolve", longest: 3, "Wait. \(m.name) is evolving!")
+        await cry(m, "\(m.name) is now a \(m.kind)! Stronger, and with a deeper cry.")
+    }
+
+    // MARK: Your bag
+
+    func use(_ loot: Loot) {
+        if battle != nil {
+            guard !busy, screen == .battle, loot.use == .battle, battle?.outcome == nil, save.use(loot) else { return }
+            store()
+            turn { $0.use(loot) }
+            return
+        }
+        guard loot.use == .anytime, let before = save.monster, save.use(loot), let m = save.monster else { return }
+        store()
+        tell { [self] in
+            if loot == .echoCandy {
+                await moment("level_up", longest: 1, "\(m.name) loves it! Now level \(m.level).")
+                if m.stage != before.stage { await evolve(m) }
+            } else {
+                await moment("sparkle", longest: 1, "The chime rings out. Rare monsters are listening for your next \(save.chimeLeft) walks.")
+            }
+        }
+    }
+
+    func sellAll() {
+        let value = save.sellAll()
+        store()
+        tell { [self] in
+            if value == 0 { await say("You don't have anything the shop buys. Look for leaves, pearls, stones and old coins.") } else {
+                await moment("coins", longest: 0.8, "Sold for \(value) coins! You have \(save.coins).")
+            }
+        }
     }
 
     func challengeBoss() {
@@ -512,8 +723,7 @@ final class GameModel: ObservableObject {
             }
         }
         if report.evolved {
-            await moment("evolve", longest: 3, "Wait. \(m.name) is evolving!")
-            await cry(m, "\(m.name) is now a \(m.kind)! Stronger, and with a deeper cry.")
+            await evolve(m)
         }
         await sayNews()
         // In the dungeon, auto battle walks down to the next floor by itself.

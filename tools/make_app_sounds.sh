@@ -23,6 +23,7 @@ hybrid cindermaw brinkle steamhorn 0.9 0.8
 hybrid reedsnapper drizzlit bogmaw 0.85 0.75
 hybrid sparkit thornling blazebloom 0.8 0.7
 for sound in coins anvil potion evolve; do make batch-6/$sound $sound; done
+for sound in sparkle chest chest_open wind; do make batch-7/$sound $sound; done
 make batch-1/attack_fire_1 attack_fire
 make batch-1/attack_water_1 attack_water
 make batch-1/attack_plant_1 attack_plant

@@ -1,5 +1,5 @@
-0.6: the big one! Your monsters are still here, with 200 coins and 3 orbs to start you off.
+0.7: less battling, more exploring! In a place, listen to what's on the left, ahead and on the right, then pick a way. Twinkling is an item, rattling is a locked chest, ticking is an egg, and wind is nothing much. Anything else is alive.
 
-New: Town (shop, blacksmith, nest). The Dungeon, with a boss every 10 floors. Auto Battle. 15 kinds of monster, some only at night or in the rain. Evolving at levels 8 and 20. Breeding: a female and a male make an egg, and the baby sounds like both. Secret hybrids. Rare monsters: their cry echoes, so call it out! Daily quests. A Monster Book. Echo Stones.
+When you meet a monster you can fight, sneak away, or befriend it: it sings a song of fire, water and plant sounds, and you echo it back. Chests open the same way. New items to find, use and sell, and a Bag. Friends count toward the boss, so you don't have to fight for everything.
 
-Tell me what's broken, what's boring, which cries are bad, and whether VoiceOver reads everything.
+Tell me: can you hear which way is which? Are the songs too easy or too hard? Is it still too much battling?

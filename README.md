@@ -6,12 +6,14 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
 - Breed two monsters: the baby's cry mixes both parents' cries.
 - Battle other monsters in the arena.
 
-## Status: 0.6, the big one
+## Status: 0.7, exploring by ear
 
-- Three places and an endless dungeon, 15 kinds of monster, night and rain, bosses.
-- Eggs, breeding with cries that mix, secret hybrids, evolving, rare monsters you catch by ear.
-- Shop, blacksmith, skill points, daily quests, monster book, auto battle.
-- Not yet: anything online. The full list is in `docs/ROADMAP.md`.
+- Three places to walk around in, choosing left, ahead or right by what you hear: items, chests, eggs, monsters.
+- Wild monsters can be fought, avoided, or befriended by echoing their song. Chests open with a song too.
+- An endless dungeon, 15 kinds of monster, night and rain, bosses, rare monsters you catch by ear.
+- Eggs, breeding with cries that mix, secret hybrids, evolving.
+- Shop, blacksmith, bag, skill points, daily quests, monster book, auto battle.
+- Not yet: a story, and anything online. The full list is in `docs/ROADMAP.md`.
 
 ## Layout
 
@@ -40,6 +42,7 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
 
 - `sounds/batch-6/`: cries for six new monsters, coins, anvil, potion, evolving, rain and the dungeon. Hybrid cries are mixed
   from two others by `tools/make_app_sounds.sh`.
+- `sounds/batch-7/`: twinkling items, locked and opening chests, and wind.
 
 ## Music
 

@@ -143,7 +143,7 @@ final class MonsterCoreTests: XCTestCase {
                 switch save.explore(.woods, weather: Weather(night: true, rain: true), using: &rng) {
                 case .wild(let w): XCTAssertNotEqual(w.element.beats, e)
                 case .egg: XCTFail("An egg before the first win")
-                case .quiet: break
+                case .quiet, .loot, .chest: break
                 }
             }
         }
@@ -352,6 +352,8 @@ final class MonsterCoreTests: XCTestCase {
         XCTAssertEqual(save.quests, first)
         _ = save.takeNews()
         for f in 1...20 { save.record(.won, in: .place(.woods, boss: false), foe: m(.plant, 5)); save.record(.won, in: .dungeon(floor: f), foe: m(.plant, 5)) }
+        var rng = SeededRandom(3)
+        for _ in 0..<6 { _ = save.openChest(in: .woods, using: &rng); _ = save.befriend(m(.plant), in: .woods, using: &rng) }
         save.keep(Egg(m(.water)))
         _ = save.hatch()
         XCTAssertTrue(save.quests.allSatisfy(\.isDone))
@@ -361,6 +363,100 @@ final class MonsterCoreTests: XCTestCase {
         XCTAssertTrue(save.takeNews().isEmpty)
         save.startDay("2026-12-26")
         XCTAssertFalse(save.quests.contains(where: \.isDone))
+    }
+
+    // MARK: Walking around
+
+    func testEveryTrailHasAMonsterAndSomethingElse() {
+        var rng = SeededRandom(6)
+        var save = newGame(.fire)
+        save.record(.won, in: .place(.woods, boss: false), foe: m(.plant))
+        var counts: [String: Int] = [:]
+        for _ in 0..<2000 {
+            let ways = save.trail(.lake, weather: Weather(), using: &rng)
+            XCTAssertEqual(ways.count, 3)
+            var wild = 0
+            for w in ways {
+                switch w {
+                case .wild: wild += 1; counts["wild", default: 0] += 1
+                case .egg: counts["egg", default: 0] += 1
+                case .loot(let l):
+                    counts["loot", default: 0] += 1
+                    XCTAssertFalse([.whisperLeaf, .emberStone].contains(l), "Not from the lake")
+                case .chest: counts["chest", default: 0] += 1
+                case .quiet: counts["quiet", default: 0] += 1
+                }
+            }
+            XCTAssertTrue((1...2).contains(wild))
+        }
+        print("TRAILS \(counts.mapValues { $0 / 60 }) percent")
+        XCTAssertEqual(counts.count, 5)
+    }
+
+    func testLootInBattle() {
+        var b = Battle(mine: m(.fire, 10), wild: m(.fire, 10), rng: SeededRandom(1))
+        while b.myEnergy > 0 { _ = b.take(.power) }
+        let hp = b.myHP
+        XCTAssertLessThan(hp, b.myMonster.maxHP)
+        XCTAssertEqual(b.use(.energyBerry).count, 1)
+        XCTAssertEqual(b.myEnergy, Battle.maxEnergy)
+        XCTAssertEqual(b.myHP, hp, "Items don't take your turn")
+        _ = b.use(.hotPepper)
+        XCTAssertTrue(b.isCharged)
+        _ = b.use(.smokePuff)
+        _ = b.take(.strike)
+        XCTAssertEqual(b.myHP, hp, "It misses in the smoke")
+        _ = b.use(.megaPotion)
+        XCTAssertEqual(b.myHP, b.myMonster.maxHP)
+        XCTAssertTrue(b.use(.moonPearl).isEmpty)
+    }
+
+    func testBag() {
+        var save = newGame(.fire)
+        XCTAssertFalse(save.use(.echoCandy))
+        save.pickUp(.echoCandy)
+        XCTAssertTrue(save.use(.echoCandy))
+        XCTAssertEqual(save.monster?.level, 2)
+        XCTAssertEqual(save.has(.echoCandy), 0)
+        save.pickUp(.moonPearl); save.pickUp(.moonPearl); save.pickUp(.hotPepper)
+        XCTAssertFalse(save.use(.moonPearl))
+        XCTAssertEqual(save.sellAll(), 36)
+        XCTAssertEqual(save.coins, 86)
+        XCTAssertEqual(save.sellAll(), 0)
+        XCTAssertEqual(save.has(.hotPepper), 1)
+    }
+
+    func testLuckyChimeBringsRares() {
+        var rng = SeededRandom(2), save = newGame(.fire), plain = 0, lucky = 0
+        for _ in 0..<2000 { if save.wild(in: .woods, using: &rng).isRare { plain += 1 } }
+        save.pickUp(.luckyChime)
+        XCTAssertTrue(save.use(.luckyChime))
+        for _ in 0..<2000 { if save.wild(in: .woods, using: &rng).isRare { lucky += 1 } }
+        XCTAssertGreaterThan(lucky, plain * 2)
+        for _ in 0..<SaveGame.chimeSteps { _ = save.trail(.woods, weather: Weather(), using: &rng) }
+        XCTAssertEqual(save.chimeLeft, 0)
+    }
+
+    func testEchoSong() {
+        var rng = SeededRandom(1)
+        let save = newGame(.fire)
+        XCTAssertEqual(Place.allCases.map { save.song(in: $0, using: &rng).notes.count }, [3, 4, 5])
+        var song = save.song(in: .woods, for: Monster(species: .sparkit, isRare: true), using: &rng)
+        XCTAssertEqual(song.notes.count, 5)
+        for (i, n) in song.notes.enumerated() { XCTAssertEqual(song.answer(n), i == 4 ? .finished : .right) }
+        var bad = save.song(in: .woods, using: &rng)
+        XCTAssertEqual(bad.answer(bad.notes[0].beats), .wrong)
+    }
+
+    /// Someone who never wants to fight ordinary monsters can still wake the boss and grow.
+    func testFriendsCountLikeWins() {
+        var rng = SeededRandom(1), save = newGame(.fire)
+        for _ in 0..<Place.winsForBoss { XCTAssertTrue(save.befriend(m(.plant), in: .woods, using: &rng).leveled) }
+        XCTAssertTrue(save.bossIsReady(in: .woods))
+        XCTAssertEqual(save.monster?.level, 4)
+        let eggs = save.eggs.count
+        _ = save.befriend(Monster(species: .sparkit, isRare: true), in: .woods, using: &rng)
+        XCTAssertEqual(save.eggs.count, eggs + 1)
     }
 
     // MARK: Saving
@@ -373,6 +469,8 @@ final class MonsterCoreTests: XCTestCase {
         XCTAssertTrue(save.breed(0, 1, using: &rng))
         save.startDay("2026-12-25")
         save.keep(Egg(m(.plant, 5)))
+        save.pickUp(.luckyChime); save.pickUp(.moonPearl)
+        XCTAssertTrue(save.use(.luckyChime))
         save.record(.won, in: .dungeon(floor: 1), foe: m(.plant))
         save.record(.lost, in: .place(.lake, boss: false), foe: m(.plant))
         _ = save.takeNews()

@@ -30,11 +30,20 @@ an arena against made-up trainers. Later the same arena is where you fight real 
 
 ## Then: online
 
-- **Accounts**, with Firebase, in its own project (it has to be made by hand first). Optional: the game always works without one.
-- **Friends, chat and gifting.**
+Waiting for the Firebase project, which has to be made by hand: its own project, on the Blaze plan.
+
+- **Accounts** with Sign in with Apple. Optional: the game always works without one. With a delete button.
+- **Chat**, set up like Dungeon Descent's community chat (`chat.html` there): rules to agree to, reserved names, blocks,
+  reports, bans, private messages.
+  - Channels: Global, General, Help. Friends and private messages. Team chat when there are teams.
+- **The Assistant**, a bot in the public channels, run on the server.
+  - Moderates: hides slurs and spam, mutes for a while, and leaves a note for Leo. It never bans. Leo does that.
+  - Helps: answers game questions in Help from the game's own facts (where a monster lives, what an item does).
+  - Starts with rules and facts, not AI, so it costs next to nothing and can't make things up.
+- **Reports:** any player can report a message. Enough reports from different people hide it until Leo looks.
+- **Friends** with a short code you can say out loud.
+- **Gifting:** a monster, coins or items, arriving inside an egg. The server opens each gift once and limits how many are sent.
 - **Battles** against your friends' teams.
-- Chat needs reporting, blocking and a word filter, and accounts need a delete button. Apple checks for these.
-- Gifts and online battles have to be checked by the server, so nobody can cheat or copy items.
 
 ## 0.9.1, 0.9.2, 0.9.3...: polish
 

@@ -11,6 +11,7 @@ service cloud.firestore {
 
     // Moderators are added by hand (or by the setup script), never from the app.
     function isMod() { return signedIn() && exists(/databases/$(database)/documents/mods/$(me())); }
+    function isDev() { return isMod() && get(/databases/$(database)/documents/mods/$(me())).data.get('dev', false) == true; }
     function member(uid) { return get(/databases/$(database)/documents/members/$(uid)).data; }
     function joined() { return signedIn() && exists(/databases/$(database)/documents/members/$(me())); }
     // A ban with "until" is a mute that ends by itself.
@@ -31,12 +32,15 @@ service cloud.firestore {
       return n.lower().matches('.*(admin|moderator|developer|monsterecho|echoassistant|official|staff|support).*') || n.lower() in ['dev', 'mod', 'leonardo'];
     }
 
+    // "Leo Productions", "leo_productions" and "LeoProductions" are the same name, so nobody can take a lookalike.
+    function nameKey(n) { return n.lower().replace('[ _]', ''); }
+
     // Names are unique. Making the member and taking the name happen together.
     match /names/{name} {
       allow get: if signedIn();
       allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid', 'name'])
                     && request.resource.data.uid == me()
-                    && request.resource.data.name.lower() == name
+                    && nameKey(request.resource.data.name) == name
                     && getAfter(/databases/$(database)/documents/members/$(me())).data.name == request.resource.data.name;
       allow delete: if signedIn() && resource.data.uid == me();
     }
@@ -47,10 +51,11 @@ service cloud.firestore {
       allow create: if isMe(uid)
                     && request.resource.data.keys().hasOnly(['name', 'createdAt', 'lastPostAt', 'agreedAt'])
                     && request.resource.data.name is string
-                    && request.resource.data.name.matches('[A-Za-z0-9_]{3,20}')
-                    && cleanText(request.resource.data.name)
-                    && !reservedName(request.resource.data.name)
-                    && getAfter(/databases/$(database)/documents/names/$(request.resource.data.name.lower())).data.uid == uid
+                    && request.resource.data.name.matches('[A-Za-z0-9]+([ _][A-Za-z0-9]+)*')
+                    && request.resource.data.name.size() <= 20 && nameKey(request.resource.data.name).size() >= 3
+                    && cleanText(request.resource.data.name.replace('_', ' ')) && cleanText(nameKey(request.resource.data.name))
+                    && !reservedName(nameKey(request.resource.data.name))
+                    && getAfter(/databases/$(database)/documents/names/$(nameKey(request.resource.data.name))).data.uid == uid
                     && request.resource.data.createdAt == request.time
                     && request.resource.data.agreedAt == request.time
                     && request.resource.data.lastPostAt == request.time;
@@ -80,7 +85,9 @@ service cloud.firestore {
     // 2 seconds (the same batch moves your lastPostAt to now).
     function canPost() {
       return joined() && !silenced(me())
-          && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'ts'])
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'ts', 'dev'])
+          // Only the developer's own messages carry the developer tag.
+          && (!('dev' in request.resource.data) || (request.resource.data.dev == true && isDev()))
           && request.resource.data.uid == me()
           && request.resource.data.name == member(me()).name
           && request.resource.data.ts == request.time

@@ -1,3 +1,4 @@
+import GoogleSignIn
 import SwiftUI
 
 @main
@@ -12,6 +13,7 @@ struct MonsterEchoApp: App {
                 .environmentObject(online)
                 .preferredColorScheme(.dark)
                 .tint(.orange)
+                .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
         }
     }
 }

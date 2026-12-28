@@ -101,14 +101,20 @@ public enum ChatRules {
         text.lowercased().range(of: badWords, options: .regularExpression) == nil
     }
 
+    /// "Leo Productions", "leo_productions" and "LeoProductions" are the same name, so nobody can take a lookalike.
+    public static func key(forName name: String) -> String {
+        name.lowercased().filter { $0 != " " && $0 != "_" }
+    }
+
     /// What's wrong with a name, or nil if it's fine.
     public static func problem(withName name: String) -> String? {
-        if name.range(of: "^[A-Za-z0-9_]{3,20}$", options: .regularExpression) == nil {
-            return "Use 3 to 20 letters, numbers or underscores, with no spaces."
+        let low = key(forName: name)
+        if name.range(of: "^[A-Za-z0-9]+([ _][A-Za-z0-9]+)*$", options: .regularExpression) == nil || name.count > 20 || low.count < 3 {
+            return "Use 3 to 20 letters and numbers. Single spaces are fine."
         }
-        let low = name.lowercased()
         let staff = ["admin", "moderator", "developer", "monsterecho", "echoassistant", "official", "staff", "support"]
-        if staff.contains(where: low.contains) || ["dev", "mod", "leonardo"].contains(low) || !isClean(name) {
+        if staff.contains(where: low.contains) || ["dev", "mod", "leonardo"].contains(low) || !isClean(low)
+            || !isClean(name.replacingOccurrences(of: "_", with: " ")) {
             return "That name isn't allowed. Please pick another."
         }
         return nil

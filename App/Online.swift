@@ -4,6 +4,7 @@ import CryptoKit
 import FirebaseAuth
 import FirebaseCore
 import FirebaseFirestore
+import GoogleSignIn
 import MonsterCore
 import UIKit
 
@@ -28,8 +29,9 @@ struct ChatMessage: Identifiable, Equatable {
     let text: String
     let date: Date
     let flags: [String]
+    var isDev = false
     var isBot: Bool { uid == Self.assistant }
-    var shownName: String { isBot ? "\(name), bot" : name }
+    var shownName: String { isBot ? "\(name), bot" : isDev ? "\(name), developer" : name }
 }
 
 struct ChatRoom: Equatable {
@@ -90,6 +92,7 @@ final class Online: ObservableObject {
     @Published private(set) var room: ChatRoom?
     @Published private(set) var messages: [ChatMessage] = []
     @Published private(set) var isMod = false
+    @Published private(set) var isDev = false
     @Published private(set) var reports: [Report] = []
     @Published private(set) var bans: [Ban] = []
     @Published private(set) var silence: Ban?
@@ -192,7 +195,31 @@ final class Online: ObservableObject {
         work("Signing in didn't work. Please try again.") { _ = try await Auth.auth().signIn(with: credential) }
     }
 
+    /// Google needs its ID in GoogleService-Info.plist, which is there once Google is turned on in Firebase.
+    var hasGoogle: Bool { FirebaseApp.app()?.options.clientID != nil }
+    var usesGoogle: Bool { Auth.auth().currentUser?.providerData.contains { $0.providerID == "google.com" } ?? false }
+
+    private func googleCredential() async throws -> AuthCredential? {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+        guard let id = FirebaseApp.app()?.options.clientID, let screen = scene?.keyWindow?.rootViewController else { return nil }
+        GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: id)
+        do {
+            let user = try await GIDSignIn.sharedInstance.signIn(withPresenting: screen).user
+            guard let token = user.idToken?.tokenString else { return nil }
+            return GoogleAuthProvider.credential(withIDToken: token, accessToken: user.accessToken.tokenString)
+        } catch let error as GIDSignInError where error.code == .canceled {
+            return nil
+        }
+    }
+
+    func signInWithGoogle() {
+        work("Google sign in didn't work. Please try again.") { [self] in
+            if let credential = try await googleCredential() { _ = try await Auth.auth().signIn(with: credential) }
+        }
+    }
+
     func signOut() {
+        GIDSignIn.sharedInstance.signOut()
         try? Auth.auth().signOut()
         open(.main)
         tell("Signed out. Your game stays on this device.")
@@ -202,7 +229,7 @@ final class Online: ObservableObject {
         let name = wanted.trimmingCharacters(in: .whitespaces)
         if let problem = ChatRules.problem(withName: name) { return tell(problem) }
         guard let uid else { return }
-        let nameRef = db.document("names/\(name.lowercased())"), memberRef = db.document("members/\(uid)")
+        let nameRef = db.document("names/\(ChatRules.key(forName: name))"), memberRef = db.document("members/\(uid)")
         work("Choosing that name didn't work. Please try again.") { [self] in
             if try await nameRef.getDocument(source: .server).exists { return tell("Somebody already has that name. Try another.") }
             try await Self.commit(db) { tx in
@@ -225,6 +252,7 @@ final class Online: ObservableObject {
         friends = []; requests = []; gifts = []; blocked = [:]; reports = []; bans = []
         friend = nil; silence = nil
         isMod = false
+        isDev = false
         page = .main
         account = new == nil ? .signedOut : .loading
         guard let uid = new else { return }
@@ -267,9 +295,11 @@ final class Online: ObservableObject {
             Task { @MainActor in self?.blocked = map }
         })
         listeners.append(db.document("mods/\(uid)").addSnapshotListener { [weak self] doc, _ in
-            let mod = doc?.exists == true
+            let mod = doc?.exists == true, dev = doc?["dev"] as? Bool ?? false
             Task { @MainActor in
-                guard let self, self.uid == uid, self.isMod != mod else { return }
+                guard let self, self.uid == uid else { return }
+                self.isDev = dev
+                guard self.isMod != mod else { return }
                 self.isMod = mod
                 mod ? self.watchReports() : self.modListeners.forEach { $0.remove() }
             }
@@ -278,31 +308,47 @@ final class Online: ObservableObject {
 
     /// Everything about you, then the sign in itself. The game on this device stays.
     func deleteAccount(_ result: Result<ASAuthorization, Error>) {
-        guard let credential = credential(result), let uid, let user = Auth.auth().currentUser else { return }
-        let name = name
-        work("Deleting didn't finish. Please try again.") { [self] in
-            try await user.reauthenticate(with: credential)
-            var refs: [DocumentReference] = []
-            for room in ChatRoom.channels {
-                refs += try await db.collection("\(room.path)/messages").whereField("uid", isEqualTo: uid).getDocuments(source: .server).documents.map(\.reference)
-            }
-            for f in friends {
-                refs += try await db.collection("friendships/\(f.id)/messages").whereField("uid", isEqualTo: uid).getDocuments(source: .server).documents.map(\.reference)
-            }
-            for field in ["from", "to"] {
-                refs += try await db.collection("friendRequests").whereField(field, isEqualTo: uid).getDocuments(source: .server).documents.map(\.reference)
-                // Today's gifts stay until they're opened, so the five a day can't be used twice.
-                refs += try await db.collection("gifts").whereField(field, isEqualTo: uid).getDocuments(source: .server).documents
-                    .filter { ($0["day"] as? Int ?? .max) < Self.today }.map(\.reference)
-            }
-            refs += try await db.collection("members/\(uid)/blocks").getDocuments(source: .server).documents.map(\.reference)
-            for ref in refs { try await ref.delete() }
-            for f in friends { try await db.document("friendships/\(f.id)").delete() }
-            if !name.isEmpty { try await db.document("names/\(name.lowercased())").delete() }
-            try await db.document("members/\(uid)").delete()
-            try await user.delete()
-            tell("Your account is deleted. Your game stays on this device.")
+        guard let credential = credential(result) else { return }
+        work(Self.notDeleted) { [self] in try await deleteAccount(with: credential) }
+    }
+
+    func deleteGoogleAccount() {
+        work(Self.notDeleted) { [self] in
+            if let credential = try await googleCredential() { try await deleteAccount(with: credential) }
         }
+    }
+
+    private static let notDeleted = "Deleting didn't finish. Please try again, with the same account you signed in with."
+
+    private func deleteAccount(with credential: AuthCredential) async throws {
+        guard let uid, let user = Auth.auth().currentUser else { return }
+        let name = name
+        try await user.reauthenticate(with: credential)
+        var refs: [DocumentReference] = []
+        for room in ChatRoom.channels {
+            refs += try await db.collection("\(room.path)/messages").whereField("uid", isEqualTo: uid).getDocuments(source: .server).documents.map(\.reference)
+        }
+        for f in friends {
+            refs += try await db.collection("friendships/\(f.id)/messages").whereField("uid", isEqualTo: uid).getDocuments(source: .server).documents.map(\.reference)
+        }
+        for field in ["from", "to"] {
+            refs += try await db.collection("friendRequests").whereField(field, isEqualTo: uid).getDocuments(source: .server).documents.map(\.reference)
+            // Today's gifts stay until they're opened, so the five a day can't be used twice.
+            refs += try await db.collection("gifts").whereField(field, isEqualTo: uid).getDocuments(source: .server).documents
+                .filter { ($0["day"] as? Int ?? .max) < Self.today }.map(\.reference)
+        }
+        refs += try await db.collection("members/\(uid)/blocks").getDocuments(source: .server).documents.map(\.reference)
+        for ref in refs { try await ref.delete() }
+        for f in friends { try await db.document("friendships/\(f.id)").delete() }
+        // Names from 0.9.1 were kept with their underscores.
+        for key in Set([ChatRules.key(forName: name), name.lowercased()]) where !key.isEmpty {
+            let ref = db.document("names/\(key)")
+            if try await ref.getDocument(source: .server)["uid"] as? String == uid { try await ref.delete() }
+        }
+        try await db.document("members/\(uid)").delete()
+        try await user.delete()
+        GIDSignIn.sharedInstance.signOut()
+        tell("Your account is deleted. Your game stays on this device.")
     }
 
     // MARK: Friends
@@ -313,7 +359,7 @@ final class Online: ObservableObject {
         guard ChatRules.problem(withName: wanted) == nil else { return tell("Nobody is called that. Check the spelling.") }
         let mine = name
         work("That request couldn't be sent.") { [self] in
-            let found = try await db.document("names/\(wanted.lowercased())").getDocument(source: .server)
+            let found = try await db.document("names/\(ChatRules.key(forName: wanted))").getDocument(source: .server)
             guard let other = found["uid"] as? String, let theirs = found["name"] as? String else { return tell("Nobody is called \(wanted). Check the spelling.") }
             if other == uid { return tell("That's you!") }
             if friends.contains(where: { $0.uid == other }) { return tell("You're already friends with \(theirs).") }
@@ -394,7 +440,7 @@ final class Online: ObservableObject {
             guard let snap else { return }
             let list = snap.documents.map { d in
                 ChatMessage(id: d.documentID, uid: d["uid"] as? String ?? "", name: d["name"] as? String ?? "Player", text: d["text"] as? String ?? "",
-                            date: (d.get("ts", serverTimestampBehavior: .estimate) as? Timestamp)?.dateValue() ?? Date(), flags: d["flags"] as? [String] ?? [])
+                            date: (d.get("ts", serverTimestampBehavior: .estimate) as? Timestamp)?.dateValue() ?? Date(), flags: d["flags"] as? [String] ?? [], isDev: d["dev"] as? Bool ?? false)
             }
             let added = Set(snap.documentChanges.filter { $0.type == .added }.map(\.document.documentID))
             Task { @MainActor in
@@ -436,10 +482,12 @@ final class Online: ObservableObject {
         if let silencedText { return tell(silencedText) }
         if text.count > ChatRules.longestMessage { return tell("That's too long. Please keep it under \(ChatRules.longestMessage) letters.") }
         if !ChatRules.isClean(text) { return tell("That has a word we don't allow in chat. Please change it.") }
-        let ref = db.collection("\(room.path)/messages").document(), me = db.document("members/\(uid)"), name = name
+        let ref = db.collection("\(room.path)/messages").document(), me = db.document("members/\(uid)"), name = name, dev = isDev
         work("That didn't send. Wait a few seconds and try again.") { [self] in
             try await Self.commit(db) { tx in
-                tx.setData(["uid": uid, "name": name, "text": text, "ts": FieldValue.serverTimestamp()], forDocument: ref)
+                var message: [String: Any] = ["uid": uid, "name": name, "text": text, "ts": FieldValue.serverTimestamp()]
+                if dev { message["dev"] = true }
+                tx.setData(message, forDocument: ref)
                 tx.updateData(["lastPostAt": FieldValue.serverTimestamp()], forDocument: me)
             }
             sent()

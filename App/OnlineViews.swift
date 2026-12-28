@@ -41,12 +41,16 @@ private struct SignInView: View {
     @EnvironmentObject var online: Online
     var body: some View {
         Heading(text: "Friends and Chat")
-        Text("Sign in to chat, make friends and send gifts. You don't need an account to play, and we don't ask for your email or real name.")
+        Text("To chat, make friends and send gifts, you need a free account. Signing in makes one for you. The rest of the game works without it.")
             .font(.title3).multilineTextAlignment(.center)
         SignInWithAppleButton(.signIn, onRequest: online.prepare, onCompletion: online.finishSignIn)
             .signInWithAppleButtonStyle(.white)
             .frame(height: 60)
             .disabled(online.working)
+        if online.hasGoogle {
+            BigButton(title: "Sign in with Google") { online.signInWithGoogle() }.disabled(online.working)
+        }
+        Text("Other players only see the player name you pick.").multilineTextAlignment(.center)
         Note()
         HomeButton()
     }
@@ -81,11 +85,11 @@ private struct JoinView: View {
     @State private var name = ""
     var body: some View {
         Heading(text: "Pick Your Name")
-        Text("Other players see this name. It can't be changed later. Use 3 to 20 letters, numbers or underscores.")
+        Text("Other players see this name. It can't be changed later. Use 3 to 20 letters and numbers. Spaces are fine.")
             .font(.title3).multilineTextAlignment(.center)
         TextField("Player name", text: $name)
             .font(.title2).textFieldStyle(.roundedBorder)
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .textInputAutocapitalization(.words).autocorrectionDisabled()
         ChatRulesText()
         BigButton(title: "Agree and Join") { online.join(as: name) }.disabled(online.working)
         Note()
@@ -309,10 +313,14 @@ private struct AccountView: View {
         ChatRulesText()
         BigButton(title: "Sign Out") { online.signOut() }
         if deleting {
-            Text("This deletes your name, friends and messages for good. Your game on this device stays. To confirm, sign in with Apple once more.")
+            Text("This deletes your name, friends and messages for good. Your game on this device stays. To confirm, sign in once more.")
                 .font(.title3).multilineTextAlignment(.center)
-            SignInWithAppleButton(.continue, onRequest: online.prepare, onCompletion: online.deleteAccount)
-                .signInWithAppleButtonStyle(.white).frame(height: 60).disabled(online.working)
+            if online.usesGoogle {
+                BigButton(title: "Delete with Google") { online.deleteGoogleAccount() }.disabled(online.working)
+            } else {
+                SignInWithAppleButton(.continue, onRequest: online.prepare, onCompletion: online.deleteAccount)
+                    .signInWithAppleButtonStyle(.white).frame(height: 60).disabled(online.working)
+            }
             BackButton(title: "Keep My Account") { deleting = false }
         } else {
             BackButton(title: "Delete Account") { deleting = true }

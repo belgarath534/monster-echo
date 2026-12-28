@@ -6,7 +6,7 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
 - Breed two monsters: the baby's cry mixes both parents' cries.
 - Battle other monsters in the arena.
 
-## Status: 0.9.1, friends and chat
+## Status: 0.9.2, friends and chat
 
 - Three places to walk around in, choosing left, ahead or right by what you hear: items, chests, eggs, monsters.
 - Wild monsters can be fought, avoided, or befriended by echoing their song. Chests open with a song too.

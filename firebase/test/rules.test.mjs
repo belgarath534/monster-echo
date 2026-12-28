@@ -20,7 +20,8 @@ await admin(async f => {
     await setDoc(doc(f, 'members/' + uid), { name, createdAt: old, lastPostAt: old, agreedAt: old });
     await setDoc(doc(f, 'names/' + name.toLowerCase()), { uid, name });
   }
-  await setDoc(doc(f, 'mods/leo'), {});
+  await setDoc(doc(f, 'mods/leo'), { dev: true });
+  await setDoc(doc(f, 'mods/free'), {});
   await setDoc(doc(f, 'bans/bad'), { by: 'leo', reason: 'slurs', at: old });
   await setDoc(doc(f, 'bans/muted'), { by: 'leo', reason: 'spam', at: old, until: Timestamp.fromMillis(Date.now() + 3600e3) });
   await setDoc(doc(f, 'bans/free'), { by: 'leo', reason: 'spam', at: old, until: old });
@@ -28,7 +29,7 @@ await admin(async f => {
 });
 
 // Signing up
-const join = (uid, name, extra = {}, key = name.toLowerCase()) => {
+const join = (uid, name, extra = {}, key = name.toLowerCase().replace(/[ _]/g, '')) => {
   const b = writeBatch(db(uid));
   b.set(doc(db(uid), 'names/' + key), { uid, name });
   b.set(doc(db(uid), 'members/' + uid), { name, createdAt: now(), lastPostAt: now(), agreedAt: now(), ...extra });
@@ -38,7 +39,16 @@ await t('join', join('dan', 'Dan_99'), true);
 await t('name taken', join('eve', 'Alice'), false);
 await t('name taken in other case', join('eve', 'ALICE'), false);
 await t('bad name', join('eve', 'xx'), false);
-await t('name with a space', join('eve', 'a b c'), false);
+await t('name with a space', join('fay', 'Fay the Great'), true);
+await t('lookalike without spaces', join('eve', 'FayTheGreat'), false);
+await t('lookalike with underscores', join('eve', 'fay_the great'), false);
+await t('wrong key for the name', join('eve', 'Fay the Great', {}, 'fay the great'), false);
+await t('two spaces', join('eve', 'Eve  Lyn'), false);
+await t('space at the end', join('eve', 'Evelyn '), false);
+await t('rude name with a space', join('eve', 'big bitch'), false);
+await t('rude name with an underscore', join('eve', 'big_bitch'), false);
+await t('staff name with spaces', join('eve', 'Echo Assistant'), false);
+await t('21 letters', join('eve', 'abcdefghij abcdefghij'), false);
 await t('rude name', join('eve', 'bitch'), false);
 await t('staff name', join('eve', 'EchoAssistant1'), false);
 await t('making yourself special', join('eve', 'Evelyn', { mod: true }), false);
@@ -70,6 +80,10 @@ await t('extra fields', post('alice', 'channels/global', 'hi', { mod: true }), f
 await t('made-up channel', post('alice', 'channels/secret', 'hi'), false);
 await t('announcement by a player', post('alice', 'channels/announcements', 'hi'), false);
 await t('announcement by a mod', post('leo', 'channels/announcements', 'New version!'), true);
+await t('player posing as the developer', post('bob', 'channels/global', 'hi', { dev: true }), false);
+await t('moderator posing as the developer', post('free', 'channels/global', 'hi', { dev: true }), false);
+await rested('leo');
+await t('the developer', post('leo', 'channels/global', 'hi', { dev: true }), true);
 await t('banned', post('bad', 'channels/global', 'hi'), false);
 await t('muted', post('muted', 'channels/global', 'hi'), false);
 await t('mute is over', post('free', 'channels/global', 'sorry'), true);

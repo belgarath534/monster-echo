@@ -1,10 +1,8 @@
-0.9.1: Friends and Chat!
+0.9.2: Google sign-in and better names.
 
-It's a new button at home. You sign in with Apple and pick a player name. You can still play without an account.
+- You can sign in with Google as well as Apple.
+- Player names can have spaces, like Leo Productions.
+- The sign-in screen explains better what the account is for.
+- Messages from the developer say so next to the name.
 
-- Chat: Announcements, Global, General, Help and Bug Reports. New messages are read aloud, and you can turn that off.
-- Friends: add someone by their player name, then message them privately.
-- Gifts: give a friend coins, an item or even a monster. A monster travels inside an egg. Five gifts a day.
-- On any message, use the VoiceOver actions to report it, block the person or ask them to be friends.
-
-Please test: signing in, sending and opening a gift, and whether the chat is easy to use with VoiceOver.
+New in 0.9.1: Friends and Chat, with gifts, private messages, reports and blocking.

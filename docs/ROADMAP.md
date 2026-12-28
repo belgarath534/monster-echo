@@ -28,23 +28,26 @@ an arena against made-up trainers. Later the same arena is where you fight real 
 - More places, monsters and items.
 - A tutorial and settings.
 
-## Then: online
+## Online
 
-Waiting for the Firebase project, which has to be made by hand: its own project, on the Blaze plan.
+Done in 0.9.1: accounts (Sign in with Apple, optional, with a delete button), friends by player name, private messages,
+chat channels, reports, blocking, moderator tools, and gifts. What's allowed is in `firebase/firestore.rules`.
 
-- **Accounts** with Sign in with Apple. Optional: the game always works without one. With a delete button.
-- **Chat**, built from DD Chat, which already has all of this (repo dungeon-descent-ios, branch `chat-update`):
-  `firebase/firestore.rules` and its tests, `functions-chat/` for notifications, `swift/Chat/` for the screens.
-  Friends, who's online and gifts are in `swift/App/DungeonDescent/AccountFriends.swift` there.
-  - Channels: Announcements, Global, General, Help, Bug reports. Friends and private messages. Team chat when there are teams.
-- **Echo Assistant**, a real account marked as a bot, like DD Assistant. Serious and helpful, not a character.
-  - Posts update news in Announcements, and sends Leo a private round-up every week, like DD Assistant.
-  - New here: hides slurs and spam, mutes for a while, and leaves a note for Leo. It never bans. Leo does that.
-  - New here: answers game questions in Help from the game's own facts. Not AI, so it can't make things up.
-- **Reports:** any player can report a message. Enough reports from different people hide it until Leo looks.
-- **Friends** with a short code you can say out loud.
-- **Gifting:** a monster, coins or items, arriving inside an egg. The server opens each gift once and limits how many are sent.
+The Firebase project is `monster-echo` (Firestore in us-central1). Dungeon Descent's service account was invited to it, so
+rules are published from the dungeon-descent-ios repo: `.github/workflows/monster-echo-setup.yml`. It takes the rules from here.
+
+Still to do:
+
+- **Moderators:** the first one is added with the setup script, once Leo has picked a player name.
+- **Echo Assistant** (a real account marked as a bot, not a character) has made its first post. Next it should:
+  - post update news and send Leo a private round-up every week, like DD Assistant
+  - hide slurs and spam the word filter misses, mute for a while, and leave a note for Leo. It never bans. Leo does that.
+  - answer game questions in Help from the game's own facts. Not AI, so it can't make things up.
+- **Notifications** for gifts, friend requests and messages. DD Chat has a server for this: `functions-chat/`.
+- Who's online. Team chat when there are teams.
 - **Battles** against your friends' teams.
+- Before the App Store: deleting an account should also cancel Apple's sign in token (needs an Apple key in Firebase),
+  and a banned player can come back by deleting their account and making a new one.
 
 ## 0.9.1, 0.9.2, 0.9.3...: polish
 

@@ -6,7 +6,7 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
 - Breed two monsters: the baby's cry mixes both parents' cries.
 - Battle other monsters in the arena.
 
-## Status: 0.9, the man with no echo
+## Status: 0.9.1, friends and chat
 
 - Three places to walk around in, choosing left, ahead or right by what you hear: items, chests, eggs, monsters.
 - Wild monsters can be fought, avoided, or befriended by echoing their song. Chests open with a song too.
@@ -16,7 +16,8 @@ Hatch, breed and battle by ear. An audio-first monster game, made for VoiceOver 
 - A town with houses to visit, neighbors with favors and secrets, special moves, monster swaps, and an arena of trainers.
 - Shop, blacksmith, bag, skill points, daily quests, monster book, auto battle.
 - The story: a man who sold his echo takes your monster's if you lose to him. The Echo Shrine can call it home.
-- Not yet: anything online. The full list is in `docs/ROADMAP.md`.
+- Online: optional accounts, friends, chat, gifts and moderator tools, on Firebase (`App/Online.swift`, `firebase/`).
+- What's next is in `docs/ROADMAP.md`.
 
 ## Layout
 

@@ -48,6 +48,9 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         ITSAppUsesNonExemptEncryption: false
+        # Google sign-in comes back to the app through this (REVERSED_CLIENT_ID in GoogleService-Info.plist).
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: [com.googleusercontent.apps.329403247851-u2s8vd5h1f3livmkn4h9n6oh66jb3o8p]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.leoproductions.monsterecho

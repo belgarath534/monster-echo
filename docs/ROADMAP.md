@@ -33,13 +33,14 @@ an arena against made-up trainers. Later the same arena is where you fight real 
 Waiting for the Firebase project, which has to be made by hand: its own project, on the Blaze plan.
 
 - **Accounts** with Sign in with Apple. Optional: the game always works without one. With a delete button.
-- **Chat**, set up like Dungeon Descent's community chat (`chat.html` there): rules to agree to, reserved names, blocks,
-  reports, bans, private messages.
-  - Channels: Global, General, Help. Friends and private messages. Team chat when there are teams.
-- **The Assistant**, a bot in the public channels, run on the server.
-  - Moderates: hides slurs and spam, mutes for a while, and leaves a note for Leo. It never bans. Leo does that.
-  - Helps: answers game questions in Help from the game's own facts (where a monster lives, what an item does).
-  - Starts with rules and facts, not AI, so it costs next to nothing and can't make things up.
+- **Chat**, built from DD Chat, which already has all of this (repo dungeon-descent-ios, branch `chat-update`):
+  `firebase/firestore.rules` and its tests, `functions-chat/` for notifications, `swift/Chat/` for the screens.
+  Friends, who's online and gifts are in `swift/App/DungeonDescent/AccountFriends.swift` there.
+  - Channels: Announcements, Global, General, Help, Bug reports. Friends and private messages. Team chat when there are teams.
+- **Echo Assistant**, a real account marked as a bot, like DD Assistant. Serious and helpful, not a character.
+  - Posts update news in Announcements, and sends Leo a private round-up every week, like DD Assistant.
+  - New here: hides slurs and spam, mutes for a while, and leaves a note for Leo. It never bans. Leo does that.
+  - New here: answers game questions in Help from the game's own facts. Not AI, so it can't make things up.
 - **Reports:** any player can report a message. Enough reports from different people hide it until Leo looks.
 - **Friends** with a short code you can say out loud.
 - **Gifting:** a monster, coins or items, arriving inside an egg. The server opens each gift once and limits how many are sent.

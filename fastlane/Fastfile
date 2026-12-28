@@ -30,6 +30,15 @@ rescue StandardError => e
   UI.important("Couldn't check or register #{id}: #{e.message}")
 end
 
+# Sign in with Apple has to be on for the App ID. True when it was just turned on, because then the old profile is no good.
+def turn_on_apple_sign_in!(id)
+  bundle = Spaceship::ConnectAPI::BundleId.find(id)
+  return false if bundle.get_capabilities.any? { |c| c.capability_type == "APPLE_ID_AUTH" }
+  bundle.create_capability("APPLE_ID_AUTH", settings: [{ key: "APPLE_ID_AUTH_APP_CONSENT", options: [{ key: "PRIMARY_APP_CONSENT" }] }])
+  UI.success("Turned on Sign in with Apple")
+  true
+end
+
 platform :ios do
   desc "Monster Echo to TestFlight"
   lane :beta do
@@ -40,7 +49,9 @@ platform :ios do
     unless Spaceship::ConnectAPI::App.find(APP_ID)
       UI.user_error!("#{APP_ID} is registered with Apple. Now make the app in App Store Connect with that bundle ID, then run this again.")
     end
+    new_profile = turn_on_apple_sign_in!(APP_ID)
     match(
+      force: new_profile,
       type: "appstore",
       app_identifier: [APP_ID],
       git_url: CERTS_REPO,

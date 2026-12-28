@@ -28,7 +28,7 @@ service cloud.firestore {
       return !t.lower().matches('(?s).*\\b(fuck\\w*|motherfuck\\w*|shit|shits|shitty|shitting|bullshit|bitch\\w*|cunt\\w*|nigg\\w*|fag|fags|faggot\\w*|retard\\w*|whore\\w*|slut\\w*|dick|dicks|cock|cocks|pussy|pussies|ass|asshole\\w*|bastard\\w*|piss|pissed|pissing)\\b.*');
     }
     function reservedName(n) {
-      return n.lower().matches('.*(admin|moderator|developer|monsterecho|echoassistant|official|staff|support).*') || n.lower() in ['dev', 'mod', 'leo', 'leonardo'];
+      return n.lower().matches('.*(admin|moderator|developer|monsterecho|echoassistant|official|staff|support).*') || n.lower() in ['dev', 'mod', 'leonardo'];
     }
 
     // Names are unique. Making the member and taking the name happen together.
@@ -70,7 +70,7 @@ service cloud.firestore {
       allow get: if isMe(uid);
       allow read: if isMod();
       allow create, update: if isMod() && uid != me()
-                    && request.resource.data.keys().hasOnly(['by', 'reason', 'at', 'until'])
+                    && request.resource.data.keys().hasOnly(['by', 'name', 'reason', 'at', 'until'])
                     && request.resource.data.by == me() && request.resource.data.at == request.time
                     && request.resource.data.reason is string && request.resource.data.reason.size() <= 200;
       allow delete: if isMod();

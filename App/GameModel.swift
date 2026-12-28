@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class GameModel: ObservableObject {
     enum Screen {
-        case title, egg, naming, home, monsters, skills, place, dungeon, town, shop, smith, nest, quests, book, bag, meeting, echo, merchant, houses, house, arena, shrine, battle, result
+        case title, egg, naming, home, monsters, skills, place, dungeon, town, shop, smith, nest, quests, book, bag, meeting, echo, merchant, houses, house, arena, shrine, online, battle, result
     }
 
     @Published private(set) var screen = Screen.title
@@ -36,6 +36,8 @@ final class GameModel: ObservableObject {
     @Published private(set) var singer = Singer.lock
     /// The strange merchant's two offers.
     @Published private(set) var deals: [Deal] = []
+    /// A gift is on its way out or being opened.
+    @Published private(set) var gifting = false
     private var venue: Venue?
     private var rng = SystemRandomNumberGenerator()
     /// Walking, until you know what you found. Talking can be interrupted, this can't.
@@ -238,6 +240,50 @@ final class GameModel: ObservableObject {
         tell { [self] in
             await pause(0.8)
             await cry(new, first ? "\(new.name) likes that name!" : "\(new.name) joined you! Pick who fights in Your Monsters, at home.")
+        }
+    }
+
+    // MARK: Gifts
+
+    func clearLine() { line = "" }
+
+    /// It leaves your save for good only once it's really sent.
+    func sendGift(to friend: Friend, _ online: Online, _ wrap: (inout SaveGame) -> Gift?) {
+        guard !gifting else { return }
+        var after = save
+        guard let gift = wrap(&after) else { return }
+        save = after
+        gifting = true
+        Task {
+            var text = "Your gift is on its way to \(friend.name)!"
+            var sent = true
+            do { try await online.send(gift, to: friend) } catch {
+                sent = false
+                save.putBack(gift)
+                text = (error as? Online.GiftProblem) == .dailyLimit ? "That's five gifts today. You can send more tomorrow."
+                    : "The gift couldn't be sent, so you still have it. Check your internet and try again."
+            }
+            store()
+            gifting = false
+            guard screen == .online else { return }
+            tell { [self] in sent ? await moment("sparkle", text) : await say(text) }
+        }
+    }
+
+    func openGift(_ waiting: WaitingGift, _ online: Online) {
+        guard !gifting else { return }
+        gifting = true
+        Task {
+            var text = "That gift couldn't be opened. Check your internet and try again."
+            var opened = false
+            if (try? await online.claim(waiting)) != nil {
+                opened = true
+                text = Gift(text: waiting.text).map { save.receive($0) } ?? "Oh. Something in this gift wasn't right, so it fell apart."
+                store()
+            }
+            gifting = false
+            guard screen == .online else { return }
+            tell { [self] in opened ? await moment("chest", "A gift from \(waiting.from)! " + text) : await say(text) }
         }
     }
 

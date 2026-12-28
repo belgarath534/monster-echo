@@ -1,9 +1,10 @@
-0.9: 40 kinds of monster, the Echo Shrine, and the man with no echo.
+0.9.1: Friends and Chat!
 
-The neighbors in town know who the strange merchant really is. Help them until they've told you enough, then go to the Empty House at night. If you lose to him, he takes your monster's echo: no cry and no power moves. Beat him to get it back, or sing for it at the Echo Shrine. The shrine also blesses you once a day.
+It's a new button at home. You sign in with Apple and pick a player name. You can still play without an account.
 
-Dungeon bosses have names now, and their own special moves. 25 new monsters live in the woods, the lake and the caves.
+- Chat: Announcements, Global, General, Help and Bug Reports. New messages are read aloud, and you can turn that off.
+- Friends: add someone by their player name, then message them privately.
+- Gifts: give a friend coins, an item or even a monster. A monster travels inside an egg. Five gifts a day.
+- On any message, use the VoiceOver actions to report it, block the person or ask them to be friends.
 
-New in 0.8: a town with houses to visit, special moves, monster swaps, and an arena.
-
-Tell me: which new cries are bad? Does losing an echo feel scary, or just annoying?
+Please test: signing in, sending and opening a gift, and whether the chat is easy to use with VoiceOver.

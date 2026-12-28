@@ -766,7 +766,7 @@ final class MonsterCoreTests: XCTestCase {
         for fine in ["My class is great", "assassin", "Scunthorpe", "Classic Cocktail"] { XCTAssertTrue(ChatRules.isClean(fine), fine) }
         for bad in ["what the FUCK", "you\nshit", "nigger", "kiss my ass!"] { XCTAssertFalse(ChatRules.isClean(bad), bad) }
         XCTAssertNil(ChatRules.problem(withName: "Liv_99"))
-        for bad in ["ab", "has space", "way_too_long_for_a_name_here", "EchoAssistant", "Leo", "bitch"] { XCTAssertNotNil(ChatRules.problem(withName: bad), bad) }
+        for bad in ["ab", "has space", "way_too_long_for_a_name_here", "EchoAssistant", "Leonardo", "bitch"] { XCTAssertNotNil(ChatRules.problem(withName: bad), bad) }
     }
 
     // MARK: Saving

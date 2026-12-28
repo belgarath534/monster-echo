@@ -30,6 +30,7 @@ struct RootView: View {
                 case .house: HouseView()
                 case .arena: ArenaView()
                 case .shrine: ShrineView()
+                case .online: OnlineView()
                 case .battle: BattleView()
                 case .result: ResultView()
                 }
@@ -127,6 +128,7 @@ struct Line: View {
 
 struct HomeView: View {
     @EnvironmentObject var game: GameModel
+    @EnvironmentObject var online: Online
     var body: some View {
         if let m = game.save.monster {
             Heading(text: m.name)
@@ -146,6 +148,10 @@ struct HomeView: View {
             }
             BigButton(title: "The Dungeon, Floor \(game.save.floor)") { game.goToDungeon() }
             BigButton(title: "Echo Shrine\(game.save.silentMonsters.isEmpty ? "" : ", an echo is missing")", hint: "Sing with the old stones for a blessing, or to call a stolen echo home.") { game.goToShrine() }
+            BigButton(title: "Friends and Chat\(onlineNews)") {
+                online.open(.main)
+                game.open(.online)
+            }
             BigButton(title: "Bag", hint: "Things you've found.") { game.open(.bag) }
             BigButton(title: "Town", hint: "The arena, houses to visit, the shop, the blacksmith and the nest.") { game.open(.town) }
             BigButton(title: "Your Monsters, \(game.save.monsters.count)", hint: "Pick who fights.") { game.open(.monsters) }
@@ -154,6 +160,13 @@ struct HomeView: View {
             BigButton(title: "Monster Book") { game.open(.book) }
             BigButton(title: "Hear \(m.name)") { game.hearCry() }
         }
+    }
+}
+
+extension HomeView {
+    private var onlineNews: String {
+        (online.gifts.isEmpty ? "" : ", \(count(online.gifts.count, "gift"))")
+            + (online.requests.isEmpty ? "" : ", \(count(online.requests.count, "friend request"))")
     }
 }
 

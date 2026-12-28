@@ -108,7 +108,7 @@ public enum ChatRules {
         }
         let low = name.lowercased()
         let staff = ["admin", "moderator", "developer", "monsterecho", "echoassistant", "official", "staff", "support"]
-        if staff.contains(where: low.contains) || ["dev", "mod", "leo", "leonardo"].contains(low) || !isClean(name) {
+        if staff.contains(where: low.contains) || ["dev", "mod", "leonardo"].contains(low) || !isClean(name) {
             return "That name isn't allowed. Please pick another."
         }
         return nil

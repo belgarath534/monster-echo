@@ -299,6 +299,15 @@ public struct SaveGame: Codable, Equatable, Sendable {
         orbs += o
     }
 
+    /// Removes a monster, keeping the same one fighting.
+    mutating func letGo(_ index: Int) -> Monster {
+        let gone = monsters.remove(at: index)
+        if index < active { active -= 1 }
+        return gone
+    }
+
+    mutating func takeBack(_ m: Monster) { monsters.append(m) }
+
     mutating func giveBackEcho(_ index: Int) { monsters[index].isSilent = false }
 
     mutating func bless() {

@@ -712,6 +712,63 @@ final class MonsterCoreTests: XCTestCase {
         XCTAssertGreaterThan(wins(true), wins(false) + 60)
     }
 
+    // MARK: Online
+
+    func testGiftsTravelAndComeBack() {
+        var save = newGame(.fire)
+        let pet = Monster(name: "Splash", species: .brinkle, level: 7, sex: .male, isRare: true)
+        save.keep(Egg(pet)); _ = save.hatch()
+        save.keep(Egg(m(.plant))); _ = save.hatch()
+        save.renameNewest("Liv")
+        save.choose(2)
+        XCTAssertNil(save.wrap(monster: 2), "Never your fighter")
+        let gift = save.wrap(monster: 1)!
+        XCTAssertEqual(save.monsters.count, 2)
+        XCTAssertEqual(save.monster?.name, "Liv", "The same one still fights")
+        // Over the internet and into a friend's game
+        var friend = newGame(.water)
+        XCTAssertTrue(friend.receive(Gift(text: gift.text)!).contains("egg"))
+        XCTAssertEqual(friend.hatch()?.isRare, true)
+        XCTAssertEqual(friend.monsters.last?.level, 7)
+        // Or it didn't send
+        save.putBack(gift)
+        XCTAssertEqual(save.monsters.count, 3)
+
+        XCTAssertNil(save.wrap(coins: 100))
+        XCTAssertNil(save.wrap(coins: 7))
+        let coins = save.wrap(coins: 50)!
+        XCTAssertEqual(save.coins, 0)
+        save.putBack(coins)
+        XCTAssertEqual(save.coins, 50)
+        XCTAssertNil(save.wrap(.hotPepper))
+        save.pickUp(.hotPepper)
+        let pepper = save.wrap(.hotPepper)!
+        XCTAssertEqual(save.has(.hotPepper), 0)
+        XCTAssertTrue(friend.receive(Gift(text: pepper.text)!).contains("Hot Pepper"))
+        save.putBack(pepper)
+        XCTAssertEqual(save.has(.hotPepper), 1)
+    }
+
+    func testCheatedGiftsAreRefused() {
+        XCTAssertNil(Gift(text: "nonsense"))
+        XCTAssertNil(Gift(text: "{}"))
+        XCTAssertNil(Gift(text: #"{"coins":5000000000}"#))
+        XCTAssertNil(Gift(text: #"{"coins":-50}"#))
+        XCTAssertNotNil(Gift(text: #"{"coins":50}"#))
+        let level = { (n: Int, ups: Int, claws: Int) in #"{"monster":{"name":"X","species":"thornling","level":\#(n),"attackUps":\#(ups),"claws":\#(claws)}}"# }
+        XCTAssertNotNil(Gift(text: level(10, 9, 10)))
+        XCTAssertNil(Gift(text: level(5_000_000_000, 0, 0)), "Sorry, Kevin")
+        XCTAssertNil(Gift(text: level(10, 10, 0)))
+        XCTAssertNil(Gift(text: level(10, 0, 99)))
+    }
+
+    func testChatRules() {
+        for fine in ["My class is great", "assassin", "Scunthorpe", "Classic Cocktail"] { XCTAssertTrue(ChatRules.isClean(fine), fine) }
+        for bad in ["what the FUCK", "you\nshit", "nigger", "kiss my ass!"] { XCTAssertFalse(ChatRules.isClean(bad), bad) }
+        XCTAssertNil(ChatRules.problem(withName: "Liv_99"))
+        for bad in ["ab", "has space", "way_too_long_for_a_name_here", "EchoAssistant", "Leo", "bitch"] { XCTAssertNotNil(ChatRules.problem(withName: bad), bad) }
+    }
+
     // MARK: Saving
 
     func testSaving() throws {

@@ -1,0 +1,182 @@
+rules_version = '2';
+// Monster Echo's own project (monster-echo). Built from Dungeon Descent's rules.
+// The rules are the gatekeeper: the app can't skip the word filter, bans, blocks,
+// the rate limit, the daily gift limit, or who may read what.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function isMe(uid) { return signedIn() && me() == uid; }
+    function onlyChanges(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+
+    // Moderators are added by hand (or by the setup script), never from the app.
+    function isMod() { return signedIn() && exists(/databases/$(database)/documents/mods/$(me())); }
+    function member(uid) { return get(/databases/$(database)/documents/members/$(uid)).data; }
+    function joined() { return signedIn() && exists(/databases/$(database)/documents/members/$(me())); }
+    // A ban with "until" is a mute that ends by itself.
+    function silenced(uid) {
+      return exists(/databases/$(database)/documents/bans/$(uid))
+          && (get(/databases/$(database)/documents/bans/$(uid)).data.get('until', null) == null
+              || get(/databases/$(database)/documents/bans/$(uid)).data.until > request.time);
+    }
+    function blocked(owner, other) { return exists(/databases/$(database)/documents/members/$(owner)/blocks/$(other)); }
+    function pairId(a, b) { return a < b ? a + '_' + b : b + '_' + a; }
+    function areFriends(a, b) { return exists(/databases/$(database)/documents/friendships/$(pairId(a, b))); }
+
+    // Whole words only, so "class", "assassin" and "Scunthorpe" are fine. Same list as ChatRules.swift.
+    function cleanText(t) {
+      return !t.lower().matches('(?s).*\\b(fuck\\w*|motherfuck\\w*|shit|shits|shitty|shitting|bullshit|bitch\\w*|cunt\\w*|nigg\\w*|fag|fags|faggot\\w*|retard\\w*|whore\\w*|slut\\w*|dick|dicks|cock|cocks|pussy|pussies|ass|asshole\\w*|bastard\\w*|piss|pissed|pissing)\\b.*');
+    }
+    function reservedName(n) {
+      return n.lower().matches('.*(admin|moderator|developer|monsterecho|echoassistant|official|staff|support).*') || n.lower() in ['dev', 'mod', 'leo', 'leonardo'];
+    }
+
+    // Names are unique. Making the member and taking the name happen together.
+    match /names/{name} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid', 'name'])
+                    && request.resource.data.uid == me()
+                    && request.resource.data.name.lower() == name
+                    && getAfter(/databases/$(database)/documents/members/$(me())).data.name == request.resource.data.name;
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+
+    match /members/{uid} {
+      allow get: if signedIn();
+      // Signing up is agreeing to the chat rules.
+      allow create: if isMe(uid)
+                    && request.resource.data.keys().hasOnly(['name', 'createdAt', 'lastPostAt', 'agreedAt'])
+                    && request.resource.data.name is string
+                    && request.resource.data.name.matches('[A-Za-z0-9_]{3,20}')
+                    && cleanText(request.resource.data.name)
+                    && !reservedName(request.resource.data.name)
+                    && getAfter(/databases/$(database)/documents/names/$(request.resource.data.name.lower())).data.uid == uid
+                    && request.resource.data.createdAt == request.time
+                    && request.resource.data.agreedAt == request.time
+                    && request.resource.data.lastPostAt == request.time;
+      allow update: if isMe(uid) && onlyChanges(['lastPostAt']) && request.resource.data.lastPostAt == request.time;
+      allow delete: if isMe(uid);
+
+      match /blocks/{other} {
+        allow read, write: if isMe(uid);
+      }
+    }
+
+    match /mods/{uid} {
+      allow get: if isMe(uid);
+    }
+
+    match /bans/{uid} {
+      allow get: if isMe(uid);
+      allow read: if isMod();
+      allow create, update: if isMod() && uid != me()
+                    && request.resource.data.keys().hasOnly(['by', 'reason', 'at', 'until'])
+                    && request.resource.data.by == me() && request.resource.data.at == request.time
+                    && request.resource.data.reason is string && request.resource.data.reason.size() <= 200;
+      allow delete: if isMod();
+    }
+
+    // Posting: your own name, not silenced, clean words, at most a message every
+    // 2 seconds (the same batch moves your lastPostAt to now).
+    function canPost() {
+      return joined() && !silenced(me())
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'ts'])
+          && request.resource.data.uid == me()
+          && request.resource.data.name == member(me()).name
+          && request.resource.data.ts == request.time
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 500
+          && cleanText(request.resource.data.text)
+          && getAfter(/databases/$(database)/documents/members/$(me())).data.lastPostAt == request.time
+          && request.time > member(me()).lastPostAt + duration.value(2, 's');
+    }
+
+    match /channels/{cid}/messages/{mid} {
+      allow read: if signedIn();
+      allow create: if canPost()
+                    && (cid in ['global', 'general', 'help', 'bugs'] || (cid == 'announcements' && isMod()));
+      // Reporting adds you to "flags", once. The app hides a message with 3. A moderator can clear them.
+      allow update: if (joined() && !silenced(me()) && onlyChanges(['flags']) && resource.data.uid != me()
+                        && request.resource.data.flags == resource.data.get('flags', []).concat([me()])
+                        && !(me() in resource.data.get('flags', [])))
+                    || (isMod() && onlyChanges(['flags']) && request.resource.data.flags == []);
+      allow delete: if signedIn() && (resource.data.uid == me() || isMod());
+    }
+
+    // What was reported, for the moderators. One per person per message.
+    match /reports/{rid} {
+      allow create: if joined()
+                    && request.resource.data.keys().hasOnly(['by', 'byName', 'path', 'author', 'authorName', 'text', 'reason', 'at'])
+                    && rid.matches('.*_' + me())
+                    && request.resource.data.by == me() && request.resource.data.at == request.time
+                    && request.resource.data.byName == member(me()).name
+                    && request.resource.data.path is string && request.resource.data.path.size() <= 200
+                    && request.resource.data.text is string && request.resource.data.text.size() <= 500
+                    && request.resource.data.reason is string && request.resource.data.reason.size() <= 200;
+      allow read, delete: if isMod();
+    }
+
+    // Friends: a request, then a friendship the other player makes by accepting it.
+    match /friendRequests/{rid} {
+      allow read: if signedIn() && (resource.data.from == me() || resource.data.to == me());
+      allow create: if joined() && !silenced(me())
+                    && request.resource.data.keys().hasOnly(['from', 'to', 'fromName', 'toName', 'at'])
+                    && request.resource.data.from == me()
+                    && request.resource.data.to != me()
+                    && rid == me() + '_' + request.resource.data.to
+                    && request.resource.data.fromName == member(me()).name
+                    && request.resource.data.toName == member(request.resource.data.to).name
+                    && request.resource.data.at == request.time
+                    && !areFriends(me(), request.resource.data.to)
+                    && !blocked(request.resource.data.to, me()) && !blocked(me(), request.resource.data.to);
+      allow delete: if signedIn() && (resource.data.from == me() || resource.data.to == me());
+    }
+
+    match /friendships/{pid} {
+      function other() { return request.resource.data.members[0] == me() ? request.resource.data.members[1] : request.resource.data.members[0]; }
+      allow read: if signedIn() && me() in resource.data.members;
+      allow create: if joined()
+                    && request.resource.data.keys().hasOnly(['members', 'names', 'since'])
+                    && request.resource.data.members.size() == 2
+                    && me() in request.resource.data.members
+                    && request.resource.data.members[0] < request.resource.data.members[1]
+                    && pid == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+                    && request.resource.data.names is map
+                    && request.resource.data.names.keys().hasOnly(request.resource.data.members)
+                    && request.resource.data.names[me()] == member(me()).name
+                    && request.resource.data.names[other()] == member(other()).name
+                    && request.resource.data.since == request.time
+                    && exists(/databases/$(database)/documents/friendRequests/$(other() + '_' + me()));
+      allow delete: if signedIn() && me() in resource.data.members;
+
+      // Private messages, only while you're friends.
+      match /messages/{mid} {
+        allow read: if signedIn() && pid.split('_').hasAny([me()]) && exists(/databases/$(database)/documents/friendships/$(pid));
+        allow create: if canPost() && pid.split('_').hasAny([me()]) && exists(/databases/$(database)/documents/friendships/$(pid));
+        allow delete: if signedIn() && resource.data.uid == me();
+      }
+    }
+
+    // Gifts between friends, five a day: the id is "<from>_<day>_<1..5>", and today's
+    // can't be deleted, so the five can't be used twice. Opened exactly once.
+    match /gifts/{gid} {
+      function today() { return math.floor(request.time.toMillis() / 86400000); }
+      allow read: if signedIn() && (resource.data.to == me() || resource.data.from == me());
+      allow create: if joined() && !silenced(me())
+                    && request.resource.data.keys().hasOnly(['from', 'to', 'fromName', 'gift', 'day', 'n', 'at', 'claimed'])
+                    && request.resource.data.from == me()
+                    && request.resource.data.to != me()
+                    && areFriends(me(), request.resource.data.to)
+                    && request.resource.data.fromName == member(me()).name
+                    && request.resource.data.gift is string && request.resource.data.gift.size() <= 2000
+                    && request.resource.data.day == today()
+                    && request.resource.data.n in [1, 2, 3, 4, 5]
+                    && gid == me() + '_' + string(request.resource.data.day) + '_' + string(request.resource.data.n)
+                    && request.resource.data.at == request.time
+                    && request.resource.data.claimed == false;
+      allow update: if signedIn() && resource.data.to == me() && resource.data.claimed == false
+                    && onlyChanges(['claimed']) && request.resource.data.claimed == true;
+      allow delete: if signedIn() && (resource.data.to == me() || resource.data.from == me()) && resource.data.day < today();
+    }
+  }
+}
